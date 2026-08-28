@@ -7,6 +7,24 @@ import { ThemeProvider } from './context/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import './index.css';
 
+import * as Sentry from '@sentry/react';
+import * as SentryCapacitor from '@sentry/capacitor';
+
+// Inicializar Sentry para Capacitor y React
+SentryCapacitor.init(
+  {
+    dsn: 'TU_DSN_DE_SENTRY_AQUI', // TODO: Reemplazar con el DSN proporcionado por Sentry
+    integrations: [
+      Sentry.browserTracingIntegration(),
+      Sentry.replayIntegration(),
+    ],
+    tracesSampleRate: 1.0,
+    replaysSessionSampleRate: 0.1,
+    replaysOnErrorSampleRate: 1.0,
+  },
+  Sentry.init
+);
+
 // Global QueryClient — configured for mobile PWA/Capacitor patterns
 const queryClient = new QueryClient({
   defaultOptions: {
