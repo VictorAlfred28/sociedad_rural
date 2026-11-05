@@ -779,12 +779,14 @@ def _enviar_via_resend(destinatario: str, asunto: str, html_body: str, api_key: 
 
 
 def _enviar_via_smtp(destinatario: str, asunto: str, html_body: str) -> bool:
-    """Envía usando SMTP estándar (starttls). Requiere SMTP_HOST, SMTP_USER, SMTP_PASS."""
-    smtp_host = os.getenv("SMTP_HOST", "")
-    smtp_port = int(os.getenv("SMTP_PORT", "587"))
-    smtp_user = os.getenv("SMTP_USER", "")
-    smtp_pass = os.getenv("SMTP_PASS", "")
-    smtp_from = os.getenv("SMTP_FROM", smtp_user)
+    """Envía usando SMTP estándar (starttls / ssl). Requiere SMTP_HOST, SMTP_USER, SMTP_PASS."""
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
+    smtp_port = int(os.getenv("SMTP_PORT", "587").strip() or "587")
+    smtp_user = os.getenv("SMTP_USER", "").strip()
+    smtp_pass = os.getenv("SMTP_PASS", "").strip()
+    if "gmail.com" in smtp_host.lower():
+        smtp_pass = smtp_pass.replace(" ", "")
+    smtp_from = os.getenv("SMTP_FROM", smtp_user).strip() or smtp_user
 
     if not all([smtp_host, smtp_user, smtp_pass]):
         logger.warning(f"[EMAIL] Sin proveedor configurado. No se envió email a {destinatario}")
@@ -798,12 +800,19 @@ def _enviar_via_smtp(destinatario: str, asunto: str, html_body: str) -> bool:
         msg.attach(MIMEText(html_body, "html", "utf-8"))
 
         envelope_from = smtp_from.split("<")[-1].strip(">").strip() if "<" in smtp_from else smtp_from
-        
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
-            server.ehlo()
-            server.starttls()
-            server.login(smtp_user, smtp_pass)
-            server.sendmail(smtp_from, destinatario, msg.as_string())
+
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
+                server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(envelope_from, destinatario, msg.as_string())
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(envelope_from, destinatario, msg.as_string())
 
         logger.info(f"[SMTP] Email enviado a {destinatario}")
         return True
@@ -1374,6 +1383,12 @@ def register_comercio(
             "rol": rol_asignado,
             "estado": "PENDIENTE",
             "password_changed": False,
+            "email_verificado": False,
+            "email_verificacion_token": secrets.token_urlsafe(32),
+            "email_verificacion_expira": (
+                datetime.now() + timedelta(hours=48)
+            ).isoformat(),
+            "registration_source": "public",
         }
 
         # ── Construir payload para tabla 'comercios' ─────────────────────────
@@ -1429,6 +1444,14 @@ def register_comercio(
             notificar_admins_nuevo_registro,
             nombre=comercio.nombre_comercio,
             tipo_usuario="comercio",
+        )
+
+        # ── Email verificación ──────────────────────────────────────
+        background_tasks.add_task(
+            _enviar_email_verificacion_bg,
+            email=comercio.email,
+            nombre=comercio.nombre_comercio,
+            token=profile_data["email_verificacion_token"],
         )
 
         safe_profile_comercio = {
@@ -1766,7 +1789,7 @@ def verificar_email(token: str):
 # 4.2 REENVIAR VERIFICACIÓN
 @app.post("/api/reenviar-verificacion")
 @limiter.limit("3/minute")
-def reenviar_verificacion(request: Request, body: dict):
+def reenviar_verificacion(request: Request, body: dict, background_tasks: BackgroundTasks):
     """Genera un nuevo token de verificación y reenvía el email."""
     email = (body.get("email") or "").strip().lower()
     if not email:
@@ -1774,8 +1797,8 @@ def reenviar_verificacion(request: Request, body: dict):
 
     res = (
         supabase.table("profiles")
-        .select("id, nombre_apellido, email_verificado")
-        .eq("email", email)
+        .select("id, email, nombre_apellido, email_verificado")
+        .ilike("email", email)
         .execute()
     )
 
@@ -1796,8 +1819,9 @@ def reenviar_verificacion(request: Request, body: dict):
         "email_verificacion_expira": nueva_expira,
     }).eq("id", profile["id"]).execute()
 
-    _enviar_email_verificacion_bg(
-        email=email,
+    background_tasks.add_task(
+        _enviar_email_verificacion_bg,
+        email=profile.get("email") or email,
         nombre=profile.get("nombre_apellido", ""),
         token=nuevo_token,
     )
@@ -2966,6 +2990,26 @@ def update_user_status(
             modulo="Gestión Usuarios",
             request=request,
         )
+
+        # Enviar email de aprobación si pasa de PENDIENTE a APROBADO
+        usuario_actualizado = res.data[0] if res.data else {}
+        if (
+            req.estado == "APROBADO"
+            and datos_anteriores
+            and datos_anteriores.get("estado") == "PENDIENTE"
+            and usuario_actualizado.get("email")
+        ):
+            frontend_url = os.getenv("FRONTEND_URL", "https://sociedadruraldelnorte.agentech.ar")
+            background_tasks.add_task(
+                enviar_email_html,
+                destinatario=usuario_actualizado["email"],
+                asunto="¡Tu cuenta fue aprobada! — Sociedad Rural Del Norte De Corrientes",
+                html_body=_html_aprobacion(
+                    nombre=usuario_actualizado.get("nombre_apellido", ""),
+                    login_url=f"{frontend_url}/login",
+                ),
+            )
+
         return {"message": f"Estado actualizado a {req.estado}", "user": res.data[0]}
     except Exception as e:
         if isinstance(e, HTTPException):
@@ -3339,6 +3383,7 @@ def create_commerce(
             "municipio": final_municipio
             or user_municipio,  # Fallback al municipio del creador si no se define
             "password_changed": False,
+            "email_verificado": True,
             "titular_id": titular_id,
         }
 
@@ -3433,6 +3478,7 @@ def create_profesional(
             "provincia": prof.provincia,
             "direccion": prof.domicilio,
             "password_changed": False,
+            "email_verificado": True,
             # SEGURIDAD: Alta desde panel admin → aplica arancel profesional diferencial.
             "registration_source": "admin",
         }
@@ -3943,6 +3989,7 @@ def agregar_dependiente(
             "titular_id": current_user.id,
             "tipo_vinculo": req.tipo_vinculo,
             "password_changed": False,
+            "email_verificado": True,
             "user_type": "FAMILIAR",
             "must_change_password": True
         }
