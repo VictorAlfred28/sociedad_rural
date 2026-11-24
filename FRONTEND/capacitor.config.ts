@@ -23,7 +23,8 @@ const config: CapacitorConfig = {
   plugins: {
     SplashScreen: {
       launchAutoHide: false,
-      backgroundColor: '#245b31',
+      backgroundColor: '#ffffff',
+      androidScaleType: 'CENTER_INSIDE',
       showSpinner: true,
       androidSpinnerStyle: 'large',
       iosSpinnerStyle: 'large',
