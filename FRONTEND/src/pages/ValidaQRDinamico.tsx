@@ -24,7 +24,7 @@ export default function ValidaQRDinamico() {
   useEffect(() => {
     const validar = async () => {
       try {
-        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/qr/validar`, {
+        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/qr/validar`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token })

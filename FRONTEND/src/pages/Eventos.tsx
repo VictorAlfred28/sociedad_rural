@@ -73,7 +73,7 @@ export default function Eventos() {
   useEffect(() => {
     const fetchMunicipios = async () => {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/municipios`);
+        const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/municipios`);
         const data = await res.json();
         setMunicipiosList(data.municipios || []);
       } catch (err) {
@@ -101,8 +101,8 @@ export default function Eventos() {
       try {
         if (eventos.length === 0) setLoading(true);
         const url = filtroMunicipio
-          ? `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/eventos?municipio=${encodeURIComponent(filtroMunicipio)}`
-          : `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/eventos`;
+          ? `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/eventos?municipio=${encodeURIComponent(filtroMunicipio)}`
+          : `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/eventos`;
         const res = await fetch(url);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Error al obtener eventos');

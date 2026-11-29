@@ -21,7 +21,7 @@ export default function GestionAranceles() {
 
   const fetchCuotas = async () => {
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/cuotas/valores`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/cuotas/valores`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await resp.json();
@@ -36,6 +36,16 @@ export default function GestionAranceles() {
         // Asegurar que EMPLEADO COMERCIAL exista en la vista aunque no esté en DB aún
         if (!filtered.some((c: CuotaConfig) => c.rol.toUpperCase() === 'EMPLEADO COMERCIAL')) {
             filtered.push({ rol: 'EMPLEADO COMERCIAL', monto: 7000 }); // $7000 monto fijo por defecto
+        }
+
+        // Asegurar que EMPLEADO INSTITUCION exista en la vista aunque no esté en DB aún
+        if (!filtered.some((c: CuotaConfig) => c.rol.toUpperCase() === 'EMPLEADO INSTITUCION')) {
+            filtered.push({ rol: 'EMPLEADO INSTITUCION', monto: 8000 });
+        }
+
+        // Asegurar que INSCRIPCION ($5000 pago único) exista en la vista aunque no esté en DB aún
+        if (!filtered.some((c: CuotaConfig) => c.rol.toUpperCase() === 'INSCRIPCION')) {
+            filtered.push({ rol: 'INSCRIPCION', monto: 5000 });
         }
 
         setCuotas(filtered);
@@ -57,7 +67,7 @@ export default function GestionAranceles() {
   const guardarCambios = async () => {
     setSaving(true);
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/cuotas/valores`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/cuotas/valores`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -87,6 +97,9 @@ export default function GestionAranceles() {
       case 'GRUPO FAMILIAR': return 'groups';
       case 'PROFESIONAL': return 'assignment_ind';
       case 'EMPLEADO COMERCIAL': return 'badge';
+      case 'EMPLEADO INSTITUCION': return 'account_balance';
+      case 'INSTITUCION': return 'account_balance';
+      case 'INSCRIPCION': return 'how_to_reg';
       default: return 'payments';
     }
   };
@@ -120,7 +133,9 @@ export default function GestionAranceles() {
                 </div>
                 <div>
                   <h3 className="font-bold text-admin-text tracking-widest text-sm">{cuota.rol}</h3>
-                  <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-0.5">Cuota Mensual</p>
+                  <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-0.5">
+                    {cuota.rol.toUpperCase() === 'INSCRIPCION' ? 'Pago Único de Ingreso' : 'Cuota Mensual'}
+                  </p>
                 </div>
               </div>
             </div>

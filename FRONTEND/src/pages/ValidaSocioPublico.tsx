@@ -22,7 +22,7 @@ export default function ValidaSocioPublico() {
   useEffect(() => {
     const validar = async () => {
       try {
-        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/valida-socio/${id}`);
+        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/valida-socio/${id}`);
         const data = await resp.json();
         
         if (!resp.ok) {

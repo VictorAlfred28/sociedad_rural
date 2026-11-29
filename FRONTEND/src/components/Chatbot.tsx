@@ -67,7 +67,7 @@ export const Chatbot: React.FC = () => {
             setIsLoading(true);
             
             try {
-                const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+                const apiUrl = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
                 const resp = await fetch(`${apiUrl}/api/chatbot/soporte`, {
                     method: 'POST',
                     headers: {
@@ -151,7 +151,7 @@ export const Chatbot: React.FC = () => {
         formData.append('file', file);
 
         try {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+            const apiUrl = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
             const response = await fetch(`${apiUrl}/api/chat/upload-image`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${token}` },
@@ -190,7 +190,7 @@ export const Chatbot: React.FC = () => {
         setIsLoading(true);
 
         try {
-            const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+            const apiUrl = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
             const response = await fetch(`${apiUrl}/api/chat`, {
                 method: 'POST',
                 headers: {

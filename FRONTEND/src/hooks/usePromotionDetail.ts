@@ -4,7 +4,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const API = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 
 export interface PromocionDetail {
   id: string;

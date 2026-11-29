@@ -17,7 +17,7 @@ export const CapacitorUI = () => {
     useEffect(() => {
         if (!Capacitor.isNativePlatform()) return;
 
-        const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+        const API_URL = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 
         /**
          * Envía el token FCM al backend.
@@ -135,7 +135,7 @@ export const CapacitorUI = () => {
             return;
         }
 
-        const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+        const API_URL = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 
         fetch(`${API_URL}/api/push-tokens`, {
             method: 'POST',

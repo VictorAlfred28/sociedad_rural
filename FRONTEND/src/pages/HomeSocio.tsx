@@ -231,9 +231,10 @@ export default function HomeSocio() {
             4. Socio titular normal: ninguno de los anteriores
           */}
           <SocioHomeContent
-            isEmpleado={['Empleado', 'Encargado'].includes(user?.tipo_vinculo || '') || user?.es_empleado_comercial}
+            isEmpleado={['Empleado', 'Encargado'].includes(user?.tipo_vinculo || '') || user?.es_empleado_comercial || user?.es_empleado_institucion}
             isComercio={user?.rol === 'COMERCIO' && !['Empleado', 'Encargado'].includes(user?.tipo_vinculo || '') && !user?.es_empleado_comercial}
-            isFamiliar={user?.user_type === 'FAMILIAR' && !['Empleado', 'Encargado'].includes(user?.tipo_vinculo || '') && !user?.es_empleado_comercial}
+            isInstitucion={user?.rol === 'INSTITUCION'}
+            isFamiliar={user?.user_type === 'FAMILIAR' && !['Empleado', 'Encargado'].includes(user?.tipo_vinculo || '') && !user?.es_empleado_comercial && !user?.es_empleado_institucion}
           />
         </div>
       </div>

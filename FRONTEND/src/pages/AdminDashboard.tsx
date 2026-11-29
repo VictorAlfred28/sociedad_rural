@@ -42,7 +42,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     const fetchSupportCount = async () => {
       try {
-        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte`, {
+        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         const data = await resp.json();

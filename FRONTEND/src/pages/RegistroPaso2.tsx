@@ -49,7 +49,7 @@ export default function RegistroPaso2() {
   useEffect(() => {
     const fetchMunicipios = async () => {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/municipios`);
+        const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/municipios`);
         const data = await res.json();
         if (data.municipios) setMunicipiosDisponibles(data.municipios);
       } catch (err) {
@@ -94,13 +94,13 @@ export default function RegistroPaso2() {
       // We no longer convert to base64, we will use FormData if esEstudiante && studentCertificate
     }
 
-    let fetchUrl = `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/register`;
+    let fetchUrl = `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/register`;
     let bodyData: any = null;
     let isMultipart = false;
     const headers: Record<string, string> = {};
 
     if (userRole === 'COMERCIO') {
-      fetchUrl = `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/register/comercio`;
+      fetchUrl = `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/register/comercio`;
       bodyData = JSON.stringify({
         nombre_comercio: paso1Data.nombre_comercio,
         cuit: paso1Data.cuit,
@@ -160,7 +160,14 @@ export default function RegistroPaso2() {
         logout();
       }
 
-      navigate('/registro-exitoso');
+      navigate('/registro-exitoso', {
+        state: {
+          user_id: data.socio?.id || data.user_id,
+          email: data.socio?.email || paso1Data.email,
+          nombre: data.socio?.nombre_apellido || paso1Data.nombre_apellido || paso1Data.nombre_comercio,
+          rol: userRole,
+        },
+      });
     } catch (err: any) {
       toast.error(err.message || 'No se pudo completar el registro. Intente nuevamente.');
     } finally {

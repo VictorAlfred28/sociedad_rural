@@ -38,7 +38,7 @@ export default function Login() {
     setResetLoading(true);
     setErrorMsg('');
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/notificar-olvido-password`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/notificar-olvido-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identificador })
@@ -73,7 +73,7 @@ export default function Login() {
     setReenvioMsg('');
 
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/login`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identificador, password })
@@ -131,7 +131,13 @@ export default function Login() {
   };
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-x-hidden p-6 font-display bg-slate-50">
+    <div 
+      className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-x-hidden p-6 font-display bg-slate-50"
+      style={{
+        paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))'
+      }}
+    >
 
       {/* Background Image con overlay simulando la foto del campo con sol */}
       <div
@@ -144,12 +150,12 @@ export default function Login() {
 
       <div className="relative z-10 w-full max-w-md flex flex-col items-center mt-4 mb-12">
 
-        {/* Logo superior circular con la imagen oficial - Ajustado el tamaño para reducir el fondo blanco */}
-        <div className="w-28 h-28 bg-white rounded-full flex items-center justify-center mb-6 shadow-xl border border-white overflow-hidden relative">
+        {/* Logo superior circular con la imagen oficial - Escala exacta para eliminar el exceso de margen blanco */}
+        <div className="w-32 h-32 bg-white rounded-full flex items-center justify-center mb-6 shadow-xl border-2 border-white overflow-hidden relative">
           <img
             src={logo}
             alt="Sociedad Rural Logo"
-            className="w-full h-full object-cover scale-110"
+            className="w-full h-full object-cover scale-[1.22]"
           />
         </div>
 
@@ -199,7 +205,7 @@ export default function Login() {
                   setReenvioLoading(true);
                   setReenvioMsg('');
                   try {
-                    const r = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/reenviar-verificacion`, {
+                    const r = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/reenviar-verificacion`, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ email: reenvioEmail }),

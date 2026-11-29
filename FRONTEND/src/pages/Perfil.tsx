@@ -34,7 +34,7 @@ export default function Perfil() {
     if (isEditing) {
       const fetchMunicipios = async () => {
         try {
-          const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/municipios`);
+          const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/municipios`);
           const data = await res.json();
           if (data.municipios) setMunicipiosDisponibles(data.municipios);
         } catch (err) {
@@ -85,7 +85,7 @@ export default function Perfil() {
     formData.append('file', logoFile);
 
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/perfil/foto`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/perfil/foto`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`
@@ -118,7 +118,7 @@ export default function Perfil() {
     setStatusMsg({ type: 'info', text: 'Actualizando perfil...' });
 
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/perfil`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/perfil`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -160,7 +160,7 @@ export default function Perfil() {
     setStatusMsg({ type: 'info', text: 'Actualizando preferencia de sonido...' });
 
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/preferencias/sonido`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/preferencias/sonido`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

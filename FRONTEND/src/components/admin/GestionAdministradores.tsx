@@ -44,7 +44,7 @@ export default function GestionAdministradores() {
     const fetchAdmins = async () => {
         try {
             setLoading(true);
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/administradores`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/administradores`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (!resp.ok) throw new Error('Error al obtener administradores');
@@ -64,7 +64,7 @@ export default function GestionAdministradores() {
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/administradores`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/administradores`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -87,7 +87,7 @@ export default function GestionAdministradores() {
     const handleRoleChange = async (id: string, newRole: string) => {
         if (!confirm(`¿Estás seguro de cambiar el rol a ${newRole}?`)) return;
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/administradores/${id}/role`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/administradores/${id}/role`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -108,7 +108,7 @@ export default function GestionAdministradores() {
     const handleDelete = async (id: string) => {
         if (!confirm('¿Estás seguro de ELIMINAR permanentemente a este administrador? Esta acción no se puede deshacer.')) return;
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/administradores/${id}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/administradores/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -132,7 +132,7 @@ export default function GestionAdministradores() {
 
         setActionLoadingId(admin.id);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${admin.id}/status`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${admin.id}/status`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -157,7 +157,7 @@ export default function GestionAdministradores() {
         setIsActivityModalOpen(true);
         setActivityLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/auditoria?usuario_id=${admin.id}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/auditoria?usuario_id=${admin.id}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await resp.json();
@@ -176,7 +176,7 @@ export default function GestionAdministradores() {
 
         setResetLoading(admin.id);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${admin.id}/reset-password`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${admin.id}/reset-password`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

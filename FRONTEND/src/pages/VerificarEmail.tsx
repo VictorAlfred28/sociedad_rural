@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import logo from '../assets/logo.jpg';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const API = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 
 type Estado = 'cargando' | 'exito' | 'ya_verificado' | 'token_invalido' | 'token_expirado' | 'error';
 

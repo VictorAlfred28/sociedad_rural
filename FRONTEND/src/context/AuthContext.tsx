@@ -7,7 +7,7 @@ export interface Socio {
     dni: string;
     email: string;
     telefono: string;
-    rol: 'SOCIO' | 'ADMIN' | 'COMERCIO';
+    rol: 'SOCIO' | 'ADMIN' | 'COMERCIO' | 'INSTITUCION';
     estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'SUSPENDIDO' | 'RESTRINGIDO';
     estado_financiero?: 'ACTIVO' | 'PROXIMO_A_VENCER' | 'VENCIDO' | 'EN_MORA' | null;
     motivo?: string;
@@ -25,8 +25,13 @@ export interface Socio {
     es_estudiante?: boolean;
     es_profesional?: boolean;
     es_empleado_comercial?: boolean;
+    es_empleado_institucion?: boolean;
+    empleado_institucion_id?: string | null;
     rubro?: string;
     constancia_estudiante_url?: string | null;
+    inscripcion_pagada?: boolean;
+    comprobante_inscripcion_url?: string | null;
+    fecha_pago_inscripcion?: string | null;
     must_change_password?: boolean;
     user_type?: string;
 }

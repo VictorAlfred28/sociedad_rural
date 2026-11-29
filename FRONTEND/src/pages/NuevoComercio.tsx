@@ -3,15 +3,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ComercioDTO } from '../types/comercio';
 import { ProfesionalDTO } from '../types/profesional';
+import { InstitucionDTO } from '../types/institucion';
 import { ComercioForm } from '../components/forms/ComercioForm';
 import { ProfesionalForm } from '../components/forms/ProfesionalForm';
+import { InstitucionForm } from '../components/forms/InstitucionForm';
 import { sanitizePhone } from '../utils/validations';
 
 export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlineMode?: boolean, onSuccess?: () => void }) {
     const { token } = useAuth();
     const navigate = useNavigate();
 
-    const [activeTab, setActiveTab] = useState<'comercios' | 'profesionales'>('comercios');
+    const [activeTab, setActiveTab] = useState<'comercios' | 'profesionales' | 'instituciones'>('comercios');
 
     const [formDataComercio, setFormDataComercio] = useState<ComercioDTO>({
         nombre_comercio: '',
@@ -34,6 +36,23 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
         email: '',
         municipio: '',
         provincia: 'Corrientes'
+    });
+
+    const [formDataInstitucion, setFormDataInstitucion] = useState<InstitucionDTO>({
+        denominacion: '',
+        cuit: '',
+        tipo_institucion: 'Asociación Civil',
+        personeria_juridica: '',
+        domicilio_fisico: '',
+        municipio: '',
+        barrio: '',
+        provincia: 'Corrientes',
+        telefono: '',
+        email: '',
+        presidente_nombre: '',
+        presidente_dni: '',
+        presidente_telefono: '',
+        cupo_empleados: 6,
     });
 
     const [isLoading, setIsLoading] = useState(false);
@@ -75,7 +94,7 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
         setSuccessMsg('');
 
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/comercios`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/comercios`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -125,7 +144,7 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
         setSuccessMsg('');
 
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/profesionales`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/profesionales`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -169,6 +188,78 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
         }
     };
 
+    const handleChangeInstitucion = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+        const { name, value } = e.target;
+        let finalValue: string | number = value;
+        if (name === 'telefono' || name === 'presidente_telefono') {
+            finalValue = sanitizePhone(value).slice(0, 15);
+        } else if (name === 'cuit' || name === 'presidente_dni') {
+            finalValue = value.replace(/\D/g, '').slice(0, 11);
+        } else if (name === 'cupo_empleados') {
+            finalValue = Math.max(0, Math.min(100, parseInt(value, 10) || 0));
+        }
+        setFormDataInstitucion((prev) => ({
+            ...prev,
+            [name]: finalValue,
+        }));
+    };
+
+    const handleSubmitInstitucion = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setIsLoading(true);
+        setErrorMsg('');
+        setSuccessMsg('');
+
+        try {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/instituciones`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`,
+                },
+                body: JSON.stringify(formDataInstitucion),
+            });
+
+            const data = await resp.json();
+            if (!resp.ok) {
+                const detail = Array.isArray(data.detail)
+                    ? data.detail.map((d: any) => d.msg).join(' · ')
+                    : data.detail;
+                throw new Error(detail || 'Error al crear la institución');
+            }
+
+            setSuccessMsg(`Institución creada con éxito (cupo: ${data.cupo_empleados ?? 6} socios-empleados).`);
+            setFormDataInstitucion({
+                denominacion: '',
+                cuit: '',
+                tipo_institucion: 'Asociación Civil',
+                personeria_juridica: '',
+                domicilio_fisico: '',
+                municipio: '',
+                barrio: '',
+                provincia: 'Corrientes',
+                telefono: '',
+                email: '',
+                presidente_nombre: '',
+                presidente_dni: '',
+                presidente_telefono: '',
+                cupo_empleados: 6,
+            });
+
+            setTimeout(() => {
+                if (onSuccess) {
+                    onSuccess();
+                } else if (!inlineMode) {
+                    navigate('/admin');
+                }
+            }, 3000);
+        } catch (err: any) {
+            setErrorMsg(err.message);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     const content = (
         <main className={`flex-1 ${inlineMode ? 'p-4' : 'p-6'}`}>
             <div className={inlineMode ? "mb-6" : "hidden"}>
@@ -205,15 +296,37 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
                             <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-admin-accent" />
                         )}
                     </button>
+                    <button
+                        onClick={() => setActiveTab('instituciones')}
+                        className={`py-3 px-6 text-sm font-bold tracking-widest uppercase transition-colors relative ${
+                            activeTab === 'instituciones'
+                                ? 'text-admin-accent'
+                                : 'text-slate-400 hover:text-admin-text'
+                        }`}
+                    >
+                        <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[18px]">account_balance</span>
+                            Altas de Instituciones
+                        </div>
+                        {activeTab === 'instituciones' && (
+                            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-admin-accent" />
+                        )}
+                    </button>
                 </div>
 
                 <h2 className="text-xl font-bold tracking-tight text-admin-text mt-2">
-                    {activeTab === 'comercios' ? 'Alta de Comercio' : 'Alta de Profesional'}
+                    {activeTab === 'comercios'
+                        ? 'Alta de Comercio'
+                        : activeTab === 'profesionales'
+                        ? 'Alta de Profesional'
+                        : 'Alta de Institución'}
                 </h2>
                 <p className="text-slate-400 text-sm">
-                    {activeTab === 'comercios' 
-                        ? 'Registra un nuevo comercio usando el DTO Estandarizado.' 
-                        : 'Registra un nuevo profesional asociado a la red.'}
+                    {activeTab === 'comercios'
+                        ? 'Registra un nuevo comercio usando el DTO Estandarizado.'
+                        : activeTab === 'profesionales'
+                        ? 'Registra un nuevo profesional asociado a la red.'
+                        : 'Registra una nueva institución adherida con cupo para dar de alta hasta 6 socios-empleados.'}
                 </p>
             </div>
 
@@ -239,7 +352,7 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
                     buttonText="Autorizar y Dar de Alta"
                     showPasswordHint={true}
                 />
-            ) : (
+            ) : activeTab === 'profesionales' ? (
                 <ProfesionalForm 
                     formData={formDataProfesional}
                     onChange={handleChangeProfesional}
@@ -247,6 +360,16 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
                     isLoading={isLoading}
                     mode="ADMIN"
                     buttonText="Autorizar y Dar de Alta"
+                    showPasswordHint={true}
+                />
+            ) : (
+                <InstitucionForm
+                    formData={formDataInstitucion}
+                    onChange={handleChangeInstitucion}
+                    onSubmit={handleSubmitInstitucion}
+                    isLoading={isLoading}
+                    mode="ADMIN"
+                    buttonText="Autorizar y Dar de Alta Institución"
                     showPasswordHint={true}
                 />
             )}

@@ -23,7 +23,7 @@ export default function ChangePasswordModal({ isOpen, onClose }: Props) {
 
         setLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/change-password`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/change-password`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,

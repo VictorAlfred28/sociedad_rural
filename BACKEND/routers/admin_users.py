@@ -1,0 +1,835 @@
+import logging
+import os
+import traceback
+import uuid
+from datetime import datetime, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+
+from core.config import ESTADOS_VALIDOS
+from core.database import supabase
+from core.logging_utils import log_debug, log_secure
+from core.security import get_current_admin, get_current_superadmin
+from core.validators import sanitizar_y_validar_telefono
+from schemas.auth import ResetPasswordRequest
+from schemas.users import (
+    CreateAdminRequest,
+    UpdateAdminRoleRequest,
+    UpdateGraciaRequest,
+    UpdateUserRequest,
+    UpdateUserStatusRequest,
+)
+from services.audit_service import registrar_auditoria
+from services.email_service import _html_aprobacion, enviar_email_html
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["Administración de Usuarios"])
+
+
+# ── GESTIÓN DE ADMINISTRADORES (SOLO SUPERADMIN) ─────────────────────────
+@router.get("/api/admin/administradores")
+def get_all_administradores(superadmin_user=Depends(get_current_superadmin)):
+    try:
+        # Obtenemos usuarios que tengan rol en user_roles con nombre 'SUPERADMIN' o 'ADMINISTRADOR'
+        # Hacemos join directo usando la relación en supabase
+        res = (
+            supabase.table("user_roles")
+            .select(
+                "user_id, roles!inner(nombre), profiles!inner(id, username, email, nombre_apellido, dni, rol, estado, created_at)"
+            )
+            .in_("roles.nombre", ["SUPERADMIN", "ADMINISTRADOR"])
+            .execute()
+        )
+
+        # Agrupar por usuario ya que pueden tener multipes roles en user_roles si algo fallo, pero solo nos importa mostrar uno o la lista
+        users = {}
+        for item in res.data or []:
+            uid = item["user_id"]
+            if uid not in users:
+                users[uid] = item["profiles"]
+                users[uid]["user_roles"] = []
+
+            users[uid]["user_roles"].append(item["roles"]["nombre"])
+
+        return {"administradores": list(users.values())}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+@router.post("/api/admin/administradores")
+def create_administrador(
+    req: CreateAdminRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    superadmin_user=Depends(get_current_superadmin),
+):
+    try:
+        rol_asignar = req.rol.upper()
+        if rol_asignar not in ["SUPERADMIN", "ADMINISTRADOR"]:
+            raise HTTPException(status_code=400, detail="Rol inválido")
+
+        # Get Role IDs
+        roles_res = supabase.table("roles").select("*").execute()
+        roles_map = {r["nombre"]: r["id"] for r in roles_res.data}
+
+        # Validar Username unico
+        existing = (
+            supabase.table("profiles")
+            .select("id")
+            .eq("username", req.username)
+            .execute()
+        )
+        if existing.data:
+            raise HTTPException(
+                status_code=400, detail="El nombre de usuario ya existe"
+            )
+
+        # 1. Crear en Auth
+        try:
+            auth_res = supabase.auth.admin.create_user(
+                {"email": req.email, "password": req.password, "email_confirm": True}
+            )
+            user_id = auth_res.user.id
+        except Exception as e:
+            if (
+                "already registered" in str(e).lower()
+                or "already exists" in str(e).lower()
+            ):
+                raise HTTPException(
+                    status_code=400, detail="El correo electrónico ya está registrado"
+                )
+            raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+        # 2. Crear Perfil
+        profile_data = {
+            "id": user_id,
+            "username": req.username,
+            "dni": req.dni,
+            "email": req.email,
+            "nombre_apellido": req.nombre_apellido,
+            "rol": "ADMIN",  # Rol base retrocompatible
+            "estado": "APROBADO",
+            "password_changed": True,
+        }
+
+        try:
+            supabase.table("profiles").insert(profile_data).execute()
+        except Exception as e:
+            supabase.auth.admin.delete_user(user_id)
+            raise HTTPException(
+                status_code=500, detail="Error interno del servidor"
+            )
+
+        # 3. Asignar Roles
+        try:
+            # Rol admin solicitado
+            supabase.table("user_roles").insert(
+                {"user_id": user_id, "role_id": roles_map[rol_asignar]}
+            ).execute()
+            # Todos los admins también son SOCIOS
+            supabase.table("user_roles").insert(
+                {"user_id": user_id, "role_id": roles_map["SOCIO"]}
+            ).execute()
+        except Exception as e:
+            logger.error(f"Error: {e}")
+            pass  # Si falla no revertimos todo, quizas solo el rol. Lo dejamos así.
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=superadmin_user.id,
+            email_usuario=superadmin_user.email,
+            rol_usuario="SUPERADMIN",
+            accion="CREATE_ADMIN",
+            tabla="auth.users",
+            registro_id=user_id,
+            datos_anteriores=None,
+            datos_nuevos=profile_data,
+            modulo="Gestión de Administradores",
+            request=request,
+        )
+
+        return {"message": "Administrador creado exitosamente"}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+@router.put("/api/admin/administradores/{user_id}/role")
+def update_administrador_role(
+    user_id: str,
+    req: UpdateAdminRoleRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    superadmin_user=Depends(get_current_superadmin),
+):
+    try:
+        if user_id == superadmin_user.id and req.rol.upper() != "SUPERADMIN":
+            raise HTTPException(
+                status_code=400, detail="No puedes degradar tu propio rol de Superadmin"
+            )
+
+        rol_asignar = req.rol.upper()
+        if rol_asignar not in ["SUPERADMIN", "ADMINISTRADOR"]:
+            raise HTTPException(status_code=400, detail="Rol inválido")
+
+        # Get Role IDs
+        roles_res = supabase.table("roles").select("*").execute()
+        roles_map = {r["nombre"]: r["id"] for r in roles_res.data}
+        target_role_id = roles_map.get(rol_asignar)
+        if not target_role_id:
+            raise HTTPException(
+                status_code=500, detail="Rol no encontrado en la base de datos"
+            )
+
+        # Fetch current roles for audit and validation
+        current_user_roles_res = (
+            supabase.table("user_roles")
+            .select("roles(nombre), role_id")
+            .eq("user_id", user_id)
+            .in_("roles.nombre", ["SUPERADMIN", "ADMINISTRADOR"])
+            .execute()
+        )
+        current_admin_roles = [
+            r["roles"]["nombre"] for r in current_user_roles_res.data if r.get("roles")
+        ]
+        current_admin_role_ids = [r["role_id"] for r in current_user_roles_res.data]
+
+        if not current_admin_roles:
+            raise HTTPException(
+                status_code=404, detail="Usuario no es un administrador existente"
+            )
+
+        # Determine previous role for audit
+        previous_role = (
+            "ADMINISTRADOR" if "ADMINISTRADOR" in current_admin_roles else "SUPERADMIN"
+        )
+
+        # Remove existing admin roles
+        for role_id_to_remove in current_admin_role_ids:
+            supabase.table("user_roles").delete().eq("user_id", user_id).eq(
+                "role_id", role_id_to_remove
+            ).execute()
+
+        # Assign new role
+        supabase.table("user_roles").insert(
+            {"user_id": user_id, "role_id": target_role_id}
+        ).execute()
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=superadmin_user.id,
+            email_usuario=superadmin_user.email,
+            rol_usuario="SUPERADMIN",
+            accion="UPDATE_ADMIN_ROLE",
+            tabla="user_roles",
+            registro_id=user_id,
+            datos_anteriores={"rol": previous_role},
+            datos_nuevos={"rol": rol_asignar},
+            modulo="Gestión de Administradores",
+            request=request,
+        )
+
+        return {"message": f"Rol de administrador actualizado a {rol_asignar}"}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+@router.delete("/api/admin/administradores/{user_id}")
+def delete_administrador(
+    user_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    superadmin_user=Depends(get_current_superadmin),
+):
+    try:
+        # Prevent self-deletion
+        if user_id == superadmin_user.id:
+            raise HTTPException(
+                status_code=400, detail="No puede eliminarse a sí mismo"
+            )
+
+        # Fetch profile for audit
+        prof_res = supabase.table("profiles").select("*").eq("id", user_id).execute()
+        if not prof_res.data:
+            raise HTTPException(status_code=404, detail="Administrador no encontrado")
+
+        # Delete from Auth (Cascade)
+        supabase.auth.admin.delete_user(user_id)
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=superadmin_user.id,
+            email_usuario=superadmin_user.email,
+            rol_usuario="SUPERADMIN",
+            accion="DELETE_ADMIN",
+            tabla="auth.users",
+            registro_id=user_id,
+            datos_anteriores=prof_res.data[0],
+            datos_nuevos=None,
+            modulo="Gestión de Administradores",
+            request=request,
+        )
+        return {"message": "Administrador eliminado permanentemente"}
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+# 5. ENDPOINT ADMIN: LISTAR PENDIENTES
+@router.get("/api/admin/users/pending")
+def get_pending_users(
+    limit: int = Query(default=50, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin_user=Depends(get_current_admin),
+):
+    try:
+        response = (
+            supabase.table("profiles")
+            .select("*")
+            .eq("estado", "PENDIENTE")
+            .range(offset, offset + limit - 1)
+            .execute()
+        )
+        return {"users": response.data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+# 6. ENDPOINTS ADMIN: APROBAR / RECHAZAR USUARIO
+@router.post("/api/admin/users/{user_id}/approve")
+def approve_user(
+    user_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    try:
+        # Validar UUID para prevenir errores de base de datos
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail="ID de usuario inválido (No es UUID)"
+            )
+
+        update_payload = {"estado": "APROBADO", "inscripcion_pagada": True}
+        res = (
+            supabase.table("profiles")
+            .update(update_payload)
+            .eq("id", user_id)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        # Recuperar email y nombre del usuario para el email de notificación
+        usuario_aprobado = res.data[0] if res.data else {}
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="ADMIN",
+            accion="APPROVE",
+            tabla="profiles",
+            registro_id=user_id,
+            datos_anteriores={"estado": "PENDIENTE"},
+            datos_nuevos={"estado": "APROBADO"},
+            modulo="Gestión Usuarios",
+            request=request,
+        )
+
+        # Email de aprobación (best-effort)
+        if usuario_aprobado.get("email"):
+            frontend_url = os.getenv("FRONTEND_URL", "https://sociedadruraldelnorte.agentech.ar")
+            background_tasks.add_task(
+                enviar_email_html,
+                destinatario=usuario_aprobado["email"],
+                asunto="¡Tu cuenta fue aprobada! — Sociedad Rural Del Norte De Corrientes",
+                html_body=_html_aprobacion(
+                    nombre=usuario_aprobado.get("nombre_apellido", ""),
+                    login_url=f"{frontend_url}/login",
+                ),
+            )
+
+        return {"message": "Usuario aprobado correctamente"}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+@router.post("/api/admin/users/{user_id}/reject")
+def reject_user(
+    user_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    try:
+        # Validar UUID para prevenir errores de base de datos
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail="ID de usuario inválido (No es UUID)"
+            )
+
+        res = (
+            supabase.table("profiles")
+            .update({"estado": "RECHAZADO"})
+            .eq("id", user_id)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="ADMIN",
+            accion="REJECT",
+            tabla="profiles",
+            registro_id=user_id,
+            datos_anteriores={"estado": "PENDIENTE"},
+            datos_nuevos={"estado": "RECHAZADO"},
+            modulo="Gestión Usuarios",
+            request=request,
+        )
+        return {"message": "Usuario rechazado correctamente"}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+# 6.B ENDPOINTS ADMIN OPTIMIZADOS (SPEC)
+
+
+@router.get("/api/admin/users")
+def get_all_users(
+    limit: int = Query(default=50, le=100),
+    offset: int = Query(default=0, ge=0),
+    admin_user=Depends(get_current_admin),
+):
+    """Retorna todos los usuarios del sistema para la tabla de gestión"""
+    try:
+        response = (
+            supabase.table("profiles")
+            .select("*")
+            .order("created_at", desc=True)
+            .range(offset, offset + limit - 1)
+            .execute()
+        )
+        return {"users": response.data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+@router.put("/api/admin/users/{user_id}/status")
+def update_user_status(
+    user_id: str,
+    req: UpdateUserStatusRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    """Suspende o reactiva un usuario"""
+    try:
+        # Validar UUID para prevenir errores de base de datos
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="ID de usuario inválido formatualmente (No es UUID)",
+            )
+
+        perfil_ant = (
+            supabase.table("profiles").select("estado").eq("id", user_id).execute()
+        )
+        datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
+
+        status_update: dict = {"estado": req.estado}
+        if req.estado == "APROBADO" and datos_anteriores and datos_anteriores.get("estado") == "PENDIENTE":
+            status_update["inscripcion_pagada"] = True
+
+        res = (
+            supabase.table("profiles")
+            .update(status_update)
+            .eq("id", user_id)
+            .execute()
+        )
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="ADMIN",
+            accion="UPDATE",
+            tabla="profiles",
+            registro_id=user_id,
+            datos_anteriores=datos_anteriores,
+            datos_nuevos={"estado": req.estado},
+            modulo="Gestión Usuarios",
+            request=request,
+        )
+
+        # Enviar email de aprobación si pasa de PENDIENTE a APROBADO
+        usuario_actualizado = res.data[0] if res.data else {}
+        if (
+            req.estado == "APROBADO"
+            and datos_anteriores
+            and datos_anteriores.get("estado") == "PENDIENTE"
+            and usuario_actualizado.get("email")
+        ):
+            frontend_url = os.getenv("FRONTEND_URL", "https://sociedadruraldelnorte.agentech.ar")
+            background_tasks.add_task(
+                enviar_email_html,
+                destinatario=usuario_actualizado["email"],
+                asunto="¡Tu cuenta fue aprobada! — Sociedad Rural Del Norte De Corrientes",
+                html_body=_html_aprobacion(
+                    nombre=usuario_actualizado.get("nombre_apellido", ""),
+                    login_url=f"{frontend_url}/login",
+                ),
+            )
+
+        return {"message": f"Estado actualizado a {req.estado}", "user": res.data[0]}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(
+            status_code=500, detail="Error interno del servidor"
+        )
+
+
+@router.put("/api/v1/admin/users/{user_id}/gracia")
+def extender_gracia_usuario(
+    user_id: str,
+    req: UpdateGraciaRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    """
+    FASE 6: Endpoint para extender manualmente la gracia de un usuario en mora
+    o rehabilitarlo temporalmente (Buffer Administrativo).
+    """
+    try:
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="ID inválido")
+
+        nueva_fecha = datetime.now() + timedelta(days=req.dias_gracia)
+        
+        perfil_ant = supabase.table("profiles").select("gracia_extendida_hasta").eq("id", user_id).execute()
+        datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
+
+        res = supabase.table("profiles").update({
+            "gracia_extendida_hasta": nueva_fecha.isoformat()
+        }).eq("id", user_id).execute()
+
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="ADMIN",
+            accion="UPDATE",
+            tabla="profiles",
+            registro_id=user_id,
+            datos_anteriores=datos_anteriores,
+            datos_nuevos={"gracia_extendida_hasta": nueva_fecha.isoformat(), "motivo": req.motivo},
+            modulo="Extensión Gracia",
+            request=request,
+        )
+
+        return {"mensaje": f"Gracia extendida por {req.dias_gracia} días", "hasta": nueva_fecha.isoformat()}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/api/admin/users/{user_id}")
+def update_user_details(
+    user_id: str,
+    req: UpdateUserRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    """Edita información básica del perfil desde el dashboard admin"""
+    if req.telefono:
+        req.telefono = sanitizar_y_validar_telefono(req.telefono)
+    try:
+        # Validar UUID para prevenir errores de base de datos
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail="ID de usuario inválido (No es UUID)"
+            )
+
+        update_data = req.dict(exclude_unset=True)
+        if not update_data:
+            return {"message": "Sin cambios"}
+
+        perfil_ant = supabase.table("profiles").select("*").eq("id", user_id).execute()
+        datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
+
+        res = supabase.table("profiles").update(update_data).eq("id", user_id).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="ADMIN",
+            accion="UPDATE",
+            tabla="profiles",
+            registro_id=user_id,
+            datos_anteriores=datos_anteriores,
+            datos_nuevos=update_data,
+            modulo="Gestión Usuarios",
+            request=request,
+        )
+        return {"message": "Usuario actualizado", "user": res.data[0]}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(
+            status_code=500, detail="Error interno del servidor"
+        )
+
+
+@router.delete("/api/admin/users/{user_id}")
+def delete_user(
+    user_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    """Elimina un usuario (y su perfil asociado) desde el dashboard admin"""
+    try:
+        # Validar UUID
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail="ID de usuario inválido (No es UUID)"
+            )
+
+        if user_id == admin_user.id:
+            raise HTTPException(
+                status_code=400, detail="No puedes eliminar tu propia cuenta"
+            )
+
+        perfil_ant = supabase.table("profiles").select("*").eq("id", user_id).execute()
+        datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
+
+        # Eliminar el usuario en Supabase Auth
+        # Esto debería disparar la eliminación en cascada si la base de datos está configurada así.
+        # Si no, de todas formas lo borramos de Auth para revocar acceso.
+        supabase.auth.admin.delete_user(user_id)
+
+        # Intentamos borrar el profile explícitamente por si no hay On Delete Cascade.
+        # Si falla porque no existe (ya se borró por cascada), lo ignoramos.
+        try:
+            supabase.table("profiles").delete().eq("id", user_id).execute()
+        except Exception as e:
+            logger.error(f"Error: {e}")
+            pass
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="ADMIN",
+            accion="DELETE",
+            tabla="auth.users / profiles",
+            registro_id=user_id,
+            datos_anteriores=datos_anteriores,
+            datos_nuevos=None,
+            modulo="Gestión Usuarios",
+            request=request,
+        )
+        return {"message": "Usuario eliminado correctamente"}
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(
+            status_code=500, detail="Error interno del servidor"
+        )
+
+
+@router.post("/api/admin/users/{user_id}/reset-password")
+def reset_user_password(
+    user_id: str,
+    req: ResetPasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    admin_user=Depends(get_current_admin),
+):
+    """Restablece la contraseña de un usuario a un valor por defecto o especificado"""
+    try:
+        # Validar UUID
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="ID de usuario inválido")
+
+        # Prevenir que un ADMIN restablezca la clave de otro ADMIN (Tenant Security)
+        # EXCEPCIÓN: Superadmin puede resetear claves de cualquiera
+        roles_res = (
+            supabase.table("user_roles")
+            .select("roles(nombre)")
+            .eq("user_id", admin_user.id)
+            .execute()
+        )
+        user_roles = (
+            [r["roles"]["nombre"] for r in roles_res.data if r.get("roles")]
+            if roles_res.data
+            else []
+        )
+        is_superadmin = "SUPERADMIN" in user_roles
+
+        target_profile = (
+            supabase.table("profiles").select("rol").eq("id", user_id).execute()
+        )
+        if (
+            target_profile.data
+            and target_profile.data[0].get("rol") == "ADMIN"
+            and admin_user.id != user_id
+            and not is_superadmin
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="No tienes permisos para restablecer la contraseña de otro Administrador.",
+            )
+
+        new_password = req.new_password if req.new_password else "SRNC2026!"
+
+        # Validar longitud mínima de Supabase
+        if len(new_password) < 6:
+            raise HTTPException(
+                status_code=400, detail="La contraseña debe tener al menos 6 caracteres"
+            )
+
+        # Actualizar en Auth
+        supabase.auth.admin.update_user_by_id(
+            user_id, {"password": new_password}
+        )
+
+        # Actualizar en profiles para forzar el cambio
+        supabase.table("profiles").update({"password_changed": False}).eq(
+            "id", user_id
+        ).execute()
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=admin_user.id,
+            email_usuario=admin_user.email,
+            rol_usuario="SUPERADMIN" if is_superadmin else "ADMIN",
+            accion="UPDATE",
+            tabla="auth.users (Password)",
+            registro_id=user_id,
+            datos_anteriores=None,
+            datos_nuevos={"password_reset": True},
+            modulo="Gestión Usuarios",
+            request=request,
+        )
+        return {
+            "message": "Contraseña restablecida correctamente. El usuario debe cambiarla en su próximo acceso.",
+        }
+    except Exception as e:
+
+        error_details = traceback.format_exc()
+        logger.error(f"ERROR CRÍTICO RESET PASSWORD ({user_id}): {str(e)}")
+        logger.error(error_details)
+        if isinstance(e, HTTPException):
+            raise e
+        raise HTTPException(
+            status_code=500, detail="Error interno del servidor"
+        )
+
+
+@router.get("/api/admin/metrics/overview")
+def get_metrics_overview(admin_user=Depends(get_current_admin)):
+    """Endpoint para dashboard principal de KPIs"""
+    try:
+        # Queries optimizadas: COUNT en lugar de fetch de todos los perfiles
+        socios_res = supabase.table("profiles").select("id", count="exact") \
+            .eq("rol", "SOCIO").eq("estado", "APROBADO").execute()
+        total_socios = socios_res.count if socios_res.count is not None else 0
+
+        comercios_res = supabase.table("profiles").select("id", count="exact") \
+            .eq("rol", "COMERCIO").eq("estado", "APROBADO").execute()
+        total_comercios = comercios_res.count if comercios_res.count is not None else 0
+
+        instituciones_res = supabase.table("profiles").select("id", count="exact") \
+            .eq("rol", "INSTITUCION").eq("estado", "APROBADO").execute()
+        total_instituciones = instituciones_res.count if instituciones_res.count is not None else 0
+
+        pendientes_res = supabase.table("profiles").select("id", count="exact") \
+            .eq("estado", "PENDIENTE").execute()
+        total_pendientes = pendientes_res.count if pendientes_res.count is not None else 0
+
+        # Conteo de validaciones de pago pendientes 2.0
+        pagos_res = (
+            supabase.table("pagos_cuotas")
+            .select("id", count="exact")
+            .eq("estado_pago", "PENDIENTE_VALIDACION")
+            .execute()
+        )
+        validaciones_pendientes = pagos_res.count if pagos_res.count is not None else 0
+
+        return {
+            "metrics": {
+                "total_socios": total_socios,
+                "total_comercios": total_comercios,
+                "total_instituciones": total_instituciones,
+                "total_pendientes": total_pendientes,
+                "validaciones_pendientes": validaciones_pendientes,
+                "ingresos_mes": 0,  # TODO: Conectar con Stripe/MercadoPago luego
+            }
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=500, detail="Error interno del servidor"
+        )
+
+
+@router.get("/api/admin/users/{user_id}/activity")
+def get_user_activity(user_id: str, admin_user=Depends(get_current_admin)):
+    """Consulta el historial de actividades de un socio específico"""
+    try:
+        # Validar UUID
+        try:
+            uuid.UUID(user_id)
+        except ValueError:
+            return {"activity": []}  # Si es simulado o inválido, retornar vacío
+
+        res = (
+            supabase.table("activity_log")
+            .select("*")
+            .eq("socio_id", user_id)
+            .order("fecha", desc=True)
+            .execute()
+        )
+        return {"activity": res.data}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+

@@ -32,7 +32,7 @@ export default function Cuotas() {
   useEffect(() => {
     const fetchConfig = async () => {
       try {
-        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/cuota/calcular`, {
+        const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/cuota/calcular`, {
           headers: { 'Authorization': `Bearer ${token}` },
           cache: 'no-store'
         });
@@ -56,7 +56,7 @@ export default function Cuotas() {
 
   const fetchPagos = async () => {
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/mis-pagos`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/mis-pagos`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await resp.json();
@@ -90,7 +90,7 @@ export default function Cuotas() {
     formData.append('file', file);
 
     try {
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/pagos/subir-comprobante`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/pagos/subir-comprobante`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
         body: formData
@@ -214,16 +214,20 @@ export default function Cuotas() {
           </div>
         </section>
 
-        {/* Banner Empleado Comercial — solo visible para Empleados Comerciales */}
-        {calculoCuota?.detalle?.tipo_plan === 'Empleado Comercial' && (
+        {/* Banner Empleado Comercial / Empleado Institución */}
+        {(calculoCuota?.detalle?.tipo_plan === 'Empleado Comercial' || calculoCuota?.detalle?.tipo_plan === 'Empleado Institución') && (
           <section className="relative overflow-hidden rounded-[2rem] bg-emerald-700 p-5 border border-emerald-600 shadow-md">
             <div className="absolute top-0 right-0 p-6 opacity-10 pointer-events-none translate-x-1/4 -translate-y-1/4">
-              <span className="material-symbols-outlined text-8xl text-white">badge</span>
+              <span className="material-symbols-outlined text-8xl text-white">
+                {calculoCuota?.detalle?.tipo_plan === 'Empleado Institución' ? 'account_balance' : 'badge'}
+              </span>
             </div>
             <div className="relative z-10 text-white">
               <div className="flex items-center gap-2 mb-1">
                 <span className="material-symbols-outlined text-emerald-300 text-lg">verified</span>
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-200">Arancel Empleado Comercial</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-200">
+                  {calculoCuota?.detalle?.tipo_plan === 'Empleado Institución' ? 'Arancel Empleado Institución' : 'Arancel Empleado Comercial'}
+                </p>
               </div>
               <p className="text-base font-bold">
                 Cuota mensual fija asignada por administración
@@ -231,6 +235,11 @@ export default function Cuotas() {
               {calculoCuota.detalle.comercio_nombre && (
                 <p className="text-[11px] text-emerald-200 mt-1 font-medium">
                   Comercio: <span className="font-bold text-white">{calculoCuota.detalle.comercio_nombre}</span>
+                </p>
+              )}
+              {calculoCuota.detalle.institucion_nombre && (
+                <p className="text-[11px] text-emerald-200 mt-1 font-medium">
+                  Institución: <span className="font-bold text-white">{calculoCuota.detalle.institucion_nombre}</span>
                 </p>
               )}
             </div>

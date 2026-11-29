@@ -30,7 +30,7 @@ export default function CarnetDigital() {
     setIsLoadingQR(true);
     try {
       const tokenStr = localStorage.getItem('token') || sessionStorage.getItem('token');
-      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/qr/generar`, {
+      const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/qr/generar`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${tokenStr}` }
       });

@@ -46,7 +46,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
     const fetchUsers = async () => {
         setLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await resp.json();
@@ -69,7 +69,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
     useEffect(() => {
         const fetchMunicipios = async () => {
             try {
-                const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/municipios`);
+                const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/municipios`);
                 const data = await res.json();
                 if (data.municipios) setMunicipiosDisponibles(data.municipios);
             } catch (err) {
@@ -81,7 +81,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
 
     const handleStatusChange = async (userId: string, newStatus: Socio['estado']) => {
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${userId}/status`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${userId}/status`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -103,7 +103,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         if (!actionUser) return;
         setActionLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${actionUser.id}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${actionUser.id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -126,7 +126,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         if (!actionUser) return;
         setActionLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${actionUser.id}/reset-password`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${actionUser.id}/reset-password`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -165,7 +165,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         if (!editingUser) return;
         setActionLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${editingUser.id}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${editingUser.id}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -193,7 +193,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         setLoadingActivity(true);
         setSelectedUserActivity([]);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/users/${targetUser.id}/activity`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${targetUser.id}/activity`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await resp.json();
@@ -255,6 +255,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                         <option value="SOCIO">Socios</option>
                         <option value="PROFESIONAL">Profesionales</option>
                         <option value="COMERCIO">Comercios</option>
+                        <option value="INSTITUCION">Instituciones</option>
                     </select>
 
                     <select
@@ -288,21 +289,32 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                                 <div className="flex items-center gap-3 truncate">
                                     <div className={`flex shrink-0 items-center justify-center rounded-xl size-10 border ${user?.rol === 'COMERCIO'
                                         ? 'bg-amber-500/10 border-amber-500/20 text-amber-500'
+                                        : user?.rol === 'INSTITUCION'
+                                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
                                         : 'bg-admin-accent/10 border-admin-accent/20 text-admin-accent'
                                         }`}>
                                         <span className="material-symbols-outlined text-xl">
-                                            {user?.rol === 'COMERCIO' ? 'storefront' : user?.es_profesional ? 'assignment_ind' : 'person'}
+                                            {user?.rol === 'COMERCIO'
+                                                ? 'storefront'
+                                                : user?.rol === 'INSTITUCION'
+                                                ? 'account_balance'
+                                                : user?.es_profesional
+                                                ? 'assignment_ind'
+                                                : 'person'}
                                         </span>
                                     </div>
                                     <div className="flex flex-col overflow-hidden">
                                         <p className="font-bold text-sm truncate text-admin-text">{user.nombre_apellido || user.email}</p>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
                                             <p className="text-xs text-slate-400 truncate">{user.es_profesional ? 'SOCIO (PROF.)' : user.rol} • {user.dni}</p>
                                             {user.es_estudiante && (
                                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20 uppercase tracking-widest">Estudiante</span>
                                             )}
                                             {user.es_profesional && (
                                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 uppercase tracking-widest">Profesional</span>
+                                            )}
+                                            {user.es_empleado_institucion && (
+                                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 uppercase tracking-widest">Emp. Institución</span>
                                             )}
                                         </div>
                                         {user.es_profesional && user.rubro && (
@@ -320,6 +332,32 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                                         {user.motivo && (
                                             <p className="text-[10px] font-bold text-[#E57373] mt-0.5 truncate uppercase">Motivo: {user.motivo}</p>
                                         )}
+                                        {user.estado === 'PENDIENTE' && (
+                                            <div className="flex items-center gap-2 flex-wrap mt-1.5">
+                                                {user.comprobante_inscripcion_url ? (
+                                                    <>
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                                            <span className="material-symbols-outlined text-[12px]">verified</span>
+                                                            Inscripción: Comprobante adjunto
+                                                        </span>
+                                                        <a
+                                                            href={user.comprobante_inscripcion_url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-admin-accent/15 text-admin-accent border border-admin-accent/30 hover:bg-admin-accent/25 transition-colors"
+                                                        >
+                                                            <span className="material-symbols-outlined text-[12px]">receipt_long</span>
+                                                            Ver comprobante
+                                                        </a>
+                                                    </>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/25">
+                                                        <span className="material-symbols-outlined text-[12px]">pending_actions</span>
+                                                        Inscripción pendiente (sin comprobante)
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 
@@ -334,7 +372,18 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
 
                             <div className="flex gap-2 pt-3 mt-1 border-t border-admin-border relative">
                                 {user.estado === 'PENDIENTE' && (
-                                    <button onClick={() => handleStatusChange(user.id, 'APROBADO')} className="flex-1 bg-[#052e16] text-[#10b981] hover:bg-[#10b981] hover:text-white rounded-lg h-9 text-xs font-bold active:scale-95 admin-transition">
+                                    <button
+                                        onClick={() => {
+                                            if (!user.comprobante_inscripcion_url && !user.inscripcion_pagada) {
+                                                const ok = window.confirm(
+                                                    `${user.nombre_apellido || user.email} todavía no adjuntó el comprobante de inscripción ($5.000).\n\n¿Confirmás aprobar su cuenta de todos modos (por ejemplo, si ya abonó por WhatsApp o en efectivo)?`
+                                                );
+                                                if (!ok) return;
+                                            }
+                                            handleStatusChange(user.id, 'APROBADO');
+                                        }}
+                                        className="flex-1 bg-[#052e16] text-[#10b981] hover:bg-[#10b981] hover:text-white rounded-lg h-9 text-xs font-bold active:scale-95 admin-transition"
+                                    >
                                         Aprobar
                                     </button>
                                 )}

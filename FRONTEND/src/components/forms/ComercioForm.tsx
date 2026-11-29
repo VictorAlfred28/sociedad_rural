@@ -37,7 +37,7 @@ export function ComercioForm({
     const [telefonoMeta, setTelefonoMeta] = useState<FieldMeta>(idle);
 
     useEffect(() => {
-        fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/municipios`)
+        fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/municipios`)
             .then(res => res.json())
             .then(data => {
                 const list = data.municipios || [];

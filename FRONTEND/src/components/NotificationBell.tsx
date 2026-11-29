@@ -31,7 +31,7 @@ export default function NotificationBell() {
         if (!token) return;
         try {
             setIsLoading(true);
-            const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/notificaciones`, {
+            const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/notificaciones`, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
@@ -64,7 +64,7 @@ export default function NotificationBell() {
         try {
             const fcmToken = await requestForToken();
             if (fcmToken) {
-                await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/push-tokens`, {
+                await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/push-tokens`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -178,7 +178,7 @@ export default function NotificationBell() {
         setUnreadCount(0);
         setNotifications(prev => prev.map(n => ({ ...n, leido: true })));
         try {
-            await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/notificaciones/marcar-leidas`, {
+            await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/notificaciones/marcar-leidas`, {
                 method: 'PUT',
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -198,7 +198,7 @@ export default function NotificationBell() {
         setUnreadCount(prev => Math.max(0, prev - 1));
 
         try {
-            await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/notificaciones/${id}/leer`, {
+            await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/notificaciones/${id}/leer`, {
                 method: 'PUT',
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -217,7 +217,7 @@ export default function NotificationBell() {
         }
 
         try {
-            await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/notificaciones/${id}`, {
+            await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/notificaciones/${id}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` }
             });

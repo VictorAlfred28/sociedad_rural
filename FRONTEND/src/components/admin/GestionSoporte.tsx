@@ -33,7 +33,7 @@ export default function GestionSoporte() {
     const fetchNotificaciones = async () => {
         try {
             setLoading(true);
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte?tab=${activeTab}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte?tab=${activeTab}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await resp.json();
@@ -60,7 +60,7 @@ export default function GestionSoporte() {
     const handleSaveNote = async (id: string) => {
         setProcessingId(id);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte/${id}/nota`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte/${id}/nota`, {
                 method: 'PUT',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -88,7 +88,7 @@ export default function GestionSoporte() {
         setProcessingId(id);
         setError(null);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte/${id}/resolver`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte/${id}/resolver`, {
                 method: 'PUT',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -111,7 +111,7 @@ export default function GestionSoporte() {
         setProcessingId(id);
         setError(null);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte/${id}/archivar`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte/${id}/archivar`, {
                 method: 'PUT',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -134,7 +134,7 @@ export default function GestionSoporte() {
         setProcessingId(id);
         setError(null);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte/${id}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -162,7 +162,7 @@ export default function GestionSoporte() {
         setProcessingId(id);
         setError(null);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/notificaciones-soporte/${id}/reset-password`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/notificaciones-soporte/${id}/reset-password`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,

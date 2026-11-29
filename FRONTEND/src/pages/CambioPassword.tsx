@@ -39,7 +39,7 @@ export default function CambioPassword() {
         setIsLoading(true);
 
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/change-password`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/change-password`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

@@ -15,7 +15,7 @@ export default function ReportesPanel() {
                 ? '/api/admin/reports/contabilidad/csv'
                 : `/api/admin/reports/socios/${type}`;
 
-            const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}${endpoint}`, {
+            const response = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}${endpoint}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
 
@@ -116,7 +116,7 @@ export default function ReportesPanel() {
                             onClick={async () => {
                                 setIsDownloading('sync');
                                 try {
-                                    const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/cron/detectar-mora`, {
+                                    const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/cron/detectar-mora`, {
                                         method: 'POST',
                                         headers: { 'Authorization': `Bearer ${token}` }
                                     });

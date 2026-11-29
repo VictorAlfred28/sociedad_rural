@@ -50,7 +50,7 @@ export default function EventoDetail() {
         const fetchEvento = async () => {
             try {
                 setLoading(true);
-                const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/eventos/${slug}`, {
+                const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/eventos/${slug}`, {
                     headers: token ? { 'Authorization': `Bearer ${token}` } : {}
                 });
                 const data = await res.json();

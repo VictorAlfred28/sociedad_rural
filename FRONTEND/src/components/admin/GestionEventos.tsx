@@ -82,8 +82,8 @@ export default function GestionEventos() {
             setLoading(true);
             setError('');
             const url = activeSubTab === 'inst'
-                ? `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/eventos`
-                : `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/eventos-sociales`;
+                ? `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/eventos`
+                : `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/eventos-sociales`;
 
             const res = await fetch(url, {
                 headers: { 'Authorization': `Bearer ${token}` }
@@ -116,7 +116,7 @@ export default function GestionEventos() {
     useEffect(() => {
         const fetchMunicipios = async () => {
             try {
-                const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/municipios`);
+                const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/municipios`);
                 const data = await res.json();
                 setMunicipios(data.municipios || []);
             } catch (err) {
@@ -138,7 +138,7 @@ export default function GestionEventos() {
 
             if (editingId) {
                 if (editingIsSocial) {
-                    url = `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/eventos-sociales/${editingId}`;
+                    url = `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/eventos-sociales/${editingId}`;
                     method = 'PUT';
                     payload = {
                         titulo: formData.titulo,
@@ -149,7 +149,7 @@ export default function GestionEventos() {
                         imagen_url: formData.imagen_url
                     };
                 } else {
-                    url = `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/eventos/${editingId}`;
+                    url = `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/eventos/${editingId}`;
                     method = 'PUT';
                     // Normalizar URLs sociales antes de enviar
                     payload = {
@@ -161,7 +161,7 @@ export default function GestionEventos() {
                     };
                 }
             } else {
-                url = `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/eventos`;
+                url = `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/eventos`;
                 method = 'POST';
                 payload = {
                     ...formData,
@@ -203,7 +203,7 @@ export default function GestionEventos() {
     const handleUpdateSocialStatus = async (id: string, newStatus: string) => {
         try {
             setLoading(true);
-            const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/eventos-sociales/${id}/status`, {
+            const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/eventos-sociales/${id}/status`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -263,7 +263,7 @@ export default function GestionEventos() {
         if (!window.confirm(`¿Seguro que deseas eliminar el evento "${titulo}"?`)) return;
         try {
             const path = isSocial ? 'eventos-sociales' : 'eventos';
-            const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/${path}/${id}`, {
+            const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/${path}/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });

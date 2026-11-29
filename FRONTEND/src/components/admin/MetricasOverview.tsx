@@ -6,6 +6,7 @@ export default function MetricasOverview() {
     const [metrics, setMetrics] = useState({
         total_socios: 0,
         total_comercios: 0,
+        total_instituciones: 0,
         total_pendientes: 0,
         ingresos_mes: 0
     });
@@ -14,7 +15,7 @@ export default function MetricasOverview() {
     useEffect(() => {
         const fetchMetrics = async () => {
             try {
-                const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/metrics/overview`, {
+                const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/metrics/overview`, {
                     headers: {
                         'Authorization': `Bearer ${token}`
                     }
@@ -43,7 +44,7 @@ export default function MetricasOverview() {
                     <div className="h-32 bg-admin-card rounded-2xl border border-admin-border"></div>
                 </div>
             ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 px-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 px-4">
                     {/* SOCIOS ACTIVOS */}
                     <div className="flex flex-col justify-between h-32 rounded-2xl p-5 border border-admin-border bg-admin-card shadow-sm hover:shadow-lg hover:-translate-y-1 admin-transition relative overflow-hidden group">
                         <div className="absolute top-0 right-0 w-24 h-24 bg-admin-accent/5 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover:scale-110"></div>
@@ -64,6 +65,17 @@ export default function MetricasOverview() {
                         </div>
                         <p className="text-admin-text tracking-tight text-3xl font-black z-10 mt-auto">{metrics.total_comercios}</p>
                         <div className="absolute bottom-0 left-0 h-1 bg-admin-accent w-1/3 rounded-r-md"></div>
+                    </div>
+
+                    {/* INSTITUCIONES */}
+                    <div className="flex flex-col justify-between h-32 rounded-2xl p-5 border border-admin-border bg-admin-card shadow-sm hover:shadow-lg hover:-translate-y-1 admin-transition relative overflow-hidden group">
+                        <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full -mr-4 -mt-4 transition-transform group-hover:scale-110"></div>
+                        <div className="flex items-center justify-between z-10 w-full mb-2">
+                            <p className="text-slate-400 text-[10px] font-bold uppercase tracking-widest">Instituciones</p>
+                            <span className="material-symbols-outlined text-emerald-400/80 text-xl">account_balance</span>
+                        </div>
+                        <p className="text-admin-text tracking-tight text-3xl font-black z-10 mt-auto">{metrics.total_instituciones ?? 0}</p>
+                        <div className="absolute bottom-0 left-0 h-1 bg-emerald-400 w-1/3 rounded-r-md"></div>
                     </div>
 
                     {/* INGRESOS */}

@@ -45,7 +45,7 @@ export async function checkEmailExists(
   if (!format.valid) return format;
 
   try {
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+    const apiUrl = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
     const resp = await fetch(`${apiUrl}/api/check-email?email=${encodeURIComponent(email)}&type=${type}`);
     const data = await resp.json();
     if (data.exists) {

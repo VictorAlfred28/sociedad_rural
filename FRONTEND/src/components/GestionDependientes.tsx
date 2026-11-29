@@ -33,7 +33,7 @@ export default function GestionDependientes() {
     const fetchDependientes = async () => {
         try {
             setLoading(true);
-            const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/mis-dependientes`, {
+            const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/mis-dependientes`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             if (res.status === 401) {
@@ -80,8 +80,8 @@ export default function GestionDependientes() {
 
             const isEditing = !!editingId;
             const url = isEditing 
-                ? `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/dependientes/${editingId}`
-                : `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/agregar-dependiente`;
+                ? `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/dependientes/${editingId}`
+                : `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/agregar-dependiente`;
 
             const res = await fetch(url, {
                 method: isEditing ? 'PUT' : 'POST',
@@ -145,7 +145,7 @@ export default function GestionDependientes() {
     const handleDelete = async (id: string) => {
         if (!window.confirm('¿Estás seguro de desvincular este miembro?')) return;
         try {
-            const res = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/dependientes/${id}`, {
+            const res = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/dependientes/${id}`, {
                 method: 'DELETE',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -156,6 +156,27 @@ export default function GestionDependientes() {
             alert(err.message);
         }
     };
+
+    if (user?.rol === 'INSTITUCION') {
+        return (
+            <div className="w-full mt-6 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-between gap-3">
+                <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                        Socios-Empleados de tu Institución (hasta 6)
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                        Gestioná altas, vinculaciones y cupo desde el panel exclusivo Mi Institución.
+                    </p>
+                </div>
+                <a
+                    href="/mi-institucion"
+                    className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 transition-colors"
+                >
+                    Ir al Panel
+                </a>
+            </div>
+        );
+    }
 
     if (!isTitular) return null;
 

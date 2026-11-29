@@ -5,7 +5,7 @@
  */
 import { useCallback, useRef } from 'react';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const API = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 
 /** In-memory set of events fired this session to prevent duplicates */
 const firedEvents = new Set<string>();

@@ -185,7 +185,7 @@ export default function MiNegocio() {
     const fetchEmpleados = async () => {
         setLoadingEmpleados(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/mi-negocio/empleados`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/mi-negocio/empleados`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
             if (resp.ok) {
@@ -204,7 +204,7 @@ export default function MiNegocio() {
         setVincularLoading(true);
         setVincularMsg({ type: '', text: '' });
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/mi-negocio/empleados`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/mi-negocio/empleados`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({
@@ -233,7 +233,7 @@ export default function MiNegocio() {
 
     const handleToggleEmpleado = async (empId: string) => {
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/mi-negocio/empleados/${empId}/estado`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/mi-negocio/empleados/${empId}/estado`, {
                 method: 'PATCH',
                 headers: { Authorization: `Bearer ${token}` },
             });
@@ -244,7 +244,7 @@ export default function MiNegocio() {
     const handleDesvincularEmpleado = async (empId: string, nombre: string) => {
         if (!confirm(`¿Desvincular a ${nombre} de tu comercio?`)) return;
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/mi-negocio/empleados/${empId}`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/mi-negocio/empleados/${empId}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` },
             });
@@ -256,7 +256,7 @@ export default function MiNegocio() {
     const fetchOfertas = async () => {
         setLoading(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/ofertas`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/ofertas`, {
                 headers: { Authorization: `Bearer ${token}` },
             });
             if (resp.status === 401) {
@@ -307,7 +307,7 @@ export default function MiNegocio() {
                 const formData = new FormData();
                 formData.append('file', fileToUpload);
 
-                const uploadResp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/ofertas/foto`, {
+                const uploadResp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/ofertas/foto`, {
                     method: 'POST',
                     headers: { Authorization: `Bearer ${token}` },
                     body: formData,
@@ -325,8 +325,8 @@ export default function MiNegocio() {
 
             const isEditing = !!editingOfertaId;
             const url = isEditing
-                ? `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/ofertas/${editingOfertaId}`
-                : `${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/ofertas`;
+                ? `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/ofertas/${editingOfertaId}`
+                : `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/ofertas`;
 
             const resp = await fetch(url, {
                 method: isEditing ? 'PUT' : 'POST',
@@ -423,7 +423,7 @@ export default function MiNegocio() {
 
     const toggleOferta = async (id: string, activo: boolean) => {
         try {
-            await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/ofertas/${id}`, {
+            await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/ofertas/${id}`, {
                 method: 'PATCH',
                 headers: {
                     'Content-Type': 'application/json',
@@ -440,7 +440,7 @@ export default function MiNegocio() {
     const deleteOferta = async (id: string) => {
         if (!confirm('¿Eliminás esta oferta?')) return;
         try {
-            await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/ofertas/${id}`, {
+            await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/ofertas/${id}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` },
             });
@@ -476,7 +476,7 @@ export default function MiNegocio() {
             const formData = new FormData();
             formData.append('file', logoFile);
 
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/perfil/foto`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/perfil/foto`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` },
                 body: formData,
@@ -642,7 +642,7 @@ const startScanner = async () => {
         
         try {
             const payload = { token };
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/qr/validar`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/qr/validar`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -687,8 +687,12 @@ const startScanner = async () => {
                 <header className="px-6 pt-12 pb-6">
                     <div className="flex items-center justify-between mb-4">
                         <div>
-                            <p className="text-stone-500 dark:text-stone-400 text-xs font-semibold uppercase tracking-widest">Panel de Comercio</p>
-                            <h1 className="text-2xl font-extrabold mt-1 text-stone-800 dark:text-stone-100">Mi Negocio</h1>
+                            <p className="text-stone-500 dark:text-stone-400 text-xs font-semibold uppercase tracking-widest">
+                                {user?.rol === 'INSTITUCION' ? 'Panel de Institución' : 'Panel de Comercio'}
+                            </p>
+                            <h1 className="text-2xl font-extrabold mt-1 text-stone-800 dark:text-stone-100">
+                                {user?.rol === 'INSTITUCION' ? 'Publicaciones Institucionales' : 'Mi Negocio'}
+                            </h1>
                             <p className="text-emerald-700 dark:text-emerald-500 font-medium text-sm mt-0.5">{user?.nombre_apellido}</p>
                         </div>
                         <div className="flex items-center gap-4">

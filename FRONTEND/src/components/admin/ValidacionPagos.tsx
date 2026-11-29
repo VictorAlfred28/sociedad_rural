@@ -29,7 +29,7 @@ export default function ValidacionPagos() {
 
     const fetchPendientes = async () => {
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/pagos/pendientes`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/pagos/pendientes`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             const data = await resp.json();
@@ -49,7 +49,7 @@ export default function ValidacionPagos() {
         if (!confirm('¿Estás seguro de aprobar este pago? El socio será reactivado automáticamente.')) return;
         setIsProcessing(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/pagos/aprobar`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/pagos/aprobar`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -72,7 +72,7 @@ export default function ValidacionPagos() {
         if (!selectedPago || !rejectReason) return;
         setIsProcessing(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/admin/pagos/rechazar`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/pagos/rechazar`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -97,7 +97,7 @@ export default function ValidacionPagos() {
         if (!confirm('¿Deseas ejecutar el proceso de detección de mora ahora? Esto restringirá a los socios con deudas y enviará avisos por WhatsApp.')) return;
         setIsProcessing(true);
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:8000'}/api/cron/detectar-mora`, {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/cron/detectar-mora`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${token}` }
             });
