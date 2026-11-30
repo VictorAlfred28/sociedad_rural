@@ -4,6 +4,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Evento } from '../components/admin/GestionEventos';
 import { useAuth } from '../context/AuthContext';
 import paisaje from '../assets/paisaje.png';
+import logoSrnc from '../assets/logo.jpg';
 import { AnimatePresence, motion } from 'framer-motion';
 import { usePlatform } from '../hooks/usePlatform';
 import { PublicacionInstitucion } from '../types/institucionContenido';
@@ -66,6 +67,7 @@ export default function Eventos() {
   const [municipiosList, setMunicipiosList] = useState<{ id: string, nombre: string }[]>([]);
   const [fetchTrigger, setFetchTrigger] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const dropdownRef = useRef<HTMLDivElement>(null);
   const autoRetried = useRef(false);
   const firstLoadRef = useRef(true);
@@ -254,15 +256,10 @@ export default function Eventos() {
     return tab === 'upcoming' ? dateObj >= now : dateObj < now;
   });
 
-  const getImage = (ev: AgendaEvento) => {
-    if (ev.imagen_url) return ev.imagen_url;
-    if (ev.origen === 'institucion' || ev.fuente === 'institucion') {
-      return 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?q=80&w=800&auto=format&fit=crop';
-    }
-    if (ev.tipo === 'Social') return 'https://images.unsplash.com/photo-1472653431158-6364773b2a56?q=80&w=800&auto=format&fit=crop';
-    if (ev.tipo === 'Remate') return 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=800&auto=format&fit=crop';
-    if (ev.tipo === 'Festival' || ev.tipo === 'Exposición') return 'https://images.unsplash.com/photo-1560493676-04071c5f467b?q=80&w=800&auto=format&fit=crop';
-    return 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?q=80&w=800&auto=format&fit=crop';
+  const getImage = (ev: AgendaEvento): string | null => {
+    const key = `${ev.origen || 'sr'}-${ev.id}`;
+    if (ev.imagen_url && !failedImageIds[key]) return ev.imagen_url;
+    return null;
   };
 
   const getBadgeClass = (tipo: string, esInstitucion = false) => {
@@ -286,7 +283,7 @@ export default function Eventos() {
       ></div>
 
       <div className="relative z-10 flex-1 flex flex-col">
-        <header className={`sticky top-0 z-50 flex items-center bg-white/80 dark:bg-stone-900/80 backdrop-blur-md justify-between border-b border-stone-200/50 dark:border-stone-700/50 ${isNative ? 'p-4' : 'px-8 py-4'}`}>
+        <header className={`sticky top-0 z-50 flex items-center bg-white/80 dark:bg-stone-900/80 backdrop-blur-md justify-between border-b border-stone-200/50 dark:border-stone-700/50 ${isNative ? 'p-4' : 'px-8 py-4'} pt-safe-4`}>
           <Link to="/home" className="text-stone-800 dark:text-stone-100 flex size-10 items-center justify-center rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
             <span className="material-symbols-outlined">arrow_back</span>
           </Link>
@@ -730,26 +727,41 @@ export default function Eventos() {
                     }`}
                   >
 
-                    {/* Imagen del evento */}
-                    <div className="relative w-full aspect-[16/9] bg-stone-200 dark:bg-stone-900 overflow-hidden">
-                      <img
-                        src={getImage(ev)}
-                        alt={ev.titulo}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          e.currentTarget.src = 'https://images.unsplash.com/photo-1472653431158-6364773b2a56?q=80&w=800&auto=format&fit=crop';
-                          e.currentTarget.onerror = null;
-                        }}
-                        className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-stone-900/60 to-transparent"></div>
+                    {/* Imagen del evento (o banner oficial SRNC si falta/falla la imagen) */}
+                    <div className="relative w-full aspect-[16/9] bg-gradient-to-br from-[#edf3ea] via-[#f8f5ec] to-[#e4ede0] dark:from-stone-800 dark:via-stone-900 dark:to-stone-800 overflow-hidden">
+                      {getImage(ev) ? (
+                        <>
+                          <img
+                            src={getImage(ev)!}
+                            alt={ev.titulo}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={() => {
+                              const key = `${ev.origen || 'sr'}-${ev.id}`;
+                              setFailedImageIds((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+                            }}
+                            className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-stone-900/60 to-transparent"></div>
+                        </>
+                      ) : (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
+                          <div className="size-28 rounded-full bg-white shadow-md border-2 border-[#245b31]/15 overflow-hidden flex items-center justify-center">
+                            <img
+                              src={logoSrnc}
+                              alt="Sociedad Rural del Norte de Corrientes"
+                              loading="lazy"
+                              className="w-full h-full object-cover scale-[1.16]"
+                            />
+                          </div>
+                        </div>
+                      )}
 
                       {/* Badge tipo — diferenciado para Institución vs Sociedad Rural / Social */}
                       <div className={`absolute top-4 left-4 text-white text-[9px] font-black px-3 py-1.5 rounded-full uppercase tracking-[0.16em] shadow-lg flex items-center gap-1.5 ${getBadgeClass(ev.tipo, esInstitucion)}`}>
                         {esInstitucion && <span className="material-symbols-outlined text-[12px]">account_balance</span>}
                         {esSocial && <span style={{ fontSize: '10px' }}>📱</span>}
-                        {esInstitucion ? 'Institución' : ev.tipo}
+                        {esInstitucion ? 'Institución' : (ev.tipo?.trim() || 'Sociedad Rural')}
                       </div>
 
                       {esInstitucion && fotosCount > 1 && (

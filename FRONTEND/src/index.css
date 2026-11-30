@@ -126,3 +126,45 @@ img.object-contain {
   object-fit: contain;
   -o-object-fit: contain;
 }
+
+/* ─── Safe Area & Mobile Viewport Utilities (iOS Safari / PWA & Android Edge-to-Edge) ───
+ * Cuando safe-area-inset-top es 0px (escritorio / Android clásico), el padding queda
+ * idéntico al actual. En iPhone con Notch/Dynamic Island y Android 15+ edge-to-edge,
+ * suma automáticamente la altura real de la barra de estado para evitar solapamientos.
+ * ─────────────────────────────────────────────────────────────────────────────────────── */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+.pt-safe-2-5 { padding-top: calc(0.625rem + env(safe-area-inset-top, 0px)); }
+.pt-safe-3 { padding-top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+.pt-safe-4 { padding-top: calc(1rem + env(safe-area-inset-top, 0px)); }
+.pt-safe-6 { padding-top: calc(1.5rem + env(safe-area-inset-top, 0px)); }
+.pt-safe-10 { padding-top: calc(2.5rem + env(safe-area-inset-top, 0px)); }
+.pt-safe-11 { padding-top: calc(2.75rem + env(safe-area-inset-top, 0px)); }
+.pt-safe-12 { padding-top: calc(3rem + env(safe-area-inset-top, 0px)); }
+
+.top-safe-3 { top: calc(0.75rem + env(safe-area-inset-top, 0px)); }
+.top-safe-4 { top: calc(1rem + env(safe-area-inset-top, 0px)); }
+
+.pb-safe-3 { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+.pb-safe-6 { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px)); }
+
+/* Evita saltos por barra de direcciones dinámica en iOS Safari sin afectar escritorio */
+@supports (min-height: 100dvh) {
+  .min-h-screen {
+    min-height: 100dvh;
+  }
+}
+
+/* Evita el auto-zoom forzado de iOS Safari al tocar campos < 16px en móviles */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

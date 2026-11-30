@@ -60,7 +60,7 @@ export default function HomeSocio() {
           ZONA SUPERIOR: HERO — intacto, igual que antes
           240px fijos, imagen encuadrada arriba, header flotante
       ══════════════════════════════════════════════════════ */}
-      <div className="relative shrink-0" style={{ height: '240px' }}>
+      <div className="relative shrink-0" style={{ height: 'calc(240px + env(safe-area-inset-top, 0px))' }}>
 
         {/* Imagen del hero */}
         <div
@@ -92,11 +92,11 @@ export default function HomeSocio() {
         />
 
         {/* HEADER flotante sobre el hero */}
-        <header className="absolute inset-x-0 top-0 px-5 pt-11 pb-3">
+        <header className="absolute inset-x-0 top-0 px-5 pt-safe-11 pb-3">
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            className="absolute top-3 right-4 flex items-center gap-1.5 px-3 py-1.5 rounded-[20px] z-20"
+            className="absolute top-safe-3 right-4 flex items-center gap-1.5 px-3 py-1.5 rounded-[20px] z-20"
             style={{
               background: 'rgba(0,0,0,0.30)',
               backdropFilter: 'blur(10px)',

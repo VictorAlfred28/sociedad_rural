@@ -24,7 +24,8 @@ export default function IosPwaInstallBanner() {
 
   return (
     <div
-      className="fixed bottom-20 left-4 right-4 z-[90] md:left-auto md:right-4 md:max-w-sm"
+      className="fixed left-4 right-4 z-[90] md:left-auto md:right-4 md:max-w-sm"
+      style={{ bottom: 'calc(5.75rem + env(safe-area-inset-bottom, 0px))' }}
       role="status"
       aria-live="polite"
     >

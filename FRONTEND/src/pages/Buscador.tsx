@@ -411,7 +411,7 @@ export default function Buscador() {
   return (
     <div className="relative min-h-screen flex flex-col font-display max-w-md mx-auto shadow-2xl overflow-hidden bg-stone-50 dark:bg-stone-900">
       {/* Header */}
-      <div className="pt-10 px-5 pb-3 bg-white dark:bg-stone-950 shadow-sm z-10">
+      <div className="pt-safe-10 px-5 pb-3 bg-white dark:bg-stone-950 shadow-sm z-10">
         <h1 className="text-2xl font-black text-stone-800 dark:text-stone-100 uppercase tracking-tight mb-4">
           Buscador
         </h1>

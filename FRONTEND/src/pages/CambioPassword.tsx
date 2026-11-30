@@ -84,7 +84,7 @@ export default function CambioPassword() {
             ></div>
 
             <div className="relative z-10 flex-1 flex flex-col">
-                <header className="flex flex-col gap-2 p-8 pb-4 pt-12 items-center text-center">
+                <header className="flex flex-col gap-2 p-8 pb-4 pt-safe-12 items-center text-center">
                     <motion.div 
                         initial={{ scale: 0 }}
                         animate={{ scale: 1 }}

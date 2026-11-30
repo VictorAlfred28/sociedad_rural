@@ -122,7 +122,7 @@ export default function DirectorioInstituciones() {
             <div className="relative z-10 flex-1 flex flex-col">
                 {/* Header */}
                 <header className="sticky top-0 z-30 bg-gradient-to-br from-[#1f3b2c] to-[#2e523d] text-white shadow-md">
-                    <div className="max-w-5xl mx-auto px-4 pt-10 pb-4 flex items-center gap-3">
+                    <div className="max-w-5xl mx-auto px-4 pt-safe-10 pb-4 flex items-center gap-3">
                         <Link
                             to="/home"
                             className="size-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"

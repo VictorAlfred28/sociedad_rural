@@ -122,21 +122,30 @@ export default function BottomNav({ scrollContainerRef }: BottomNavProps) {
     return () => window.removeEventListener('touchstart', onTouchStart);
   }, [showNav]);
 
-  // ── Teclado: ocultar nav si teclado abierto ─────────────────
+  // ── Teclado: ocultar nav si teclado abierto (usa visualViewport para mayor precisión en iOS Safari) ──
   useEffect(() => {
-    const INITIAL_H = window.innerHeight;
+    const vv = window.visualViewport;
+    let baselineHeight = vv ? vv.height : window.innerHeight;
+
     const onResize = () => {
-      const diff = INITIAL_H - window.innerHeight;
-      if (diff > 150) {
-        // Teclado abierto
+      const currentH = vv ? vv.height : window.innerHeight;
+      if (currentH > baselineHeight) baselineHeight = currentH;
+      const diff = baselineHeight - currentH;
+      if (diff > 160) {
+        // Teclado virtual abierto
         keyboardOpen.current = true;
         applyVisibility(false, true);
       } else {
-        // Teclado cerrado
+        // Teclado cerrado o barra de Safari ajustándose
         keyboardOpen.current = false;
         applyVisibility(true);
       }
     };
+
+    if (vv) {
+      vv.addEventListener('resize', onResize);
+      return () => vv.removeEventListener('resize', onResize);
+    }
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [applyVisibility]);

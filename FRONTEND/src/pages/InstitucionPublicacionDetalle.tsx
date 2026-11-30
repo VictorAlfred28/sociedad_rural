@@ -118,7 +118,7 @@ export default function InstitucionPublicacionDetalle() {
     if (error || !pub) {
         return (
             <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-stone-900 text-stone-900 dark:text-stone-100 max-w-2xl mx-auto">
-                <header className="p-4 flex items-center">
+                <header className="p-4 pt-safe-4 flex items-center">
                     <button
                         type="button"
                         onClick={handleBack}
@@ -167,7 +167,7 @@ export default function InstitucionPublicacionDetalle() {
             />
 
             {/* Header */}
-            <header className="sticky top-0 z-40 flex items-center justify-between px-4 py-3 bg-white/90 dark:bg-stone-900/90 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800">
+            <header className="sticky top-0 z-40 flex items-center justify-between px-4 py-3 pt-safe-3 bg-white/90 dark:bg-stone-900/90 backdrop-blur-md border-b border-stone-200/70 dark:border-stone-800">
                 <button
                     type="button"
                     onClick={handleBack}

@@ -14,11 +14,12 @@ interface Message {
 }
 
 const PREDEFINED_OPTIONS = [
-    { id: 'carnet', label: 'Mi Carnet Digital', icon: <CreditCard size={14} />, response: '¡Hola! Para ver tu Carnet Digital, podés ir a la sección "Pasaporte" en el menú inferior. Ahí encontrarás tu QR para identificarte.' },
+    { id: 'quienes', label: '¿Quiénes somos?', query: '¿Quiénes son y qué hacen?', icon: <Info size={14} /> },
+    { id: 'carnet', label: 'Mi Carnet Digital', icon: <CreditCard size={14} />, response: '¡Hola! Para ver tu Carnet Digital, entrá a la tarjeta "Ñande Pasaporte" en Inicio. Ahí vas a encontrar tu credencial y tu código QR para identificarte.' },
     { id: 'mercado', label: 'Mercado Agroganadero', icon: <Info size={14} />, url: 'https://www.mercadoagroganadero.com.ar/dll/hacienda1.dll/haciinfo000502', response: 'Redirigiendo al Mercado Agroganadero...' },
     { id: 'rosgan', label: 'Rosgan', icon: <Info size={14} />, url: 'https://www.rosgan.com.ar/', response: 'Redirigiendo a Rosgan...' },
-    { id: 'eventos', label: 'Agenda Rural', icon: <Calendar size={14} />, response: 'Podés consultar todos los eventos en la sección "Agenda Rural" desde el inicio.' },
-    { id: 'beneficios', label: 'Beneficios', icon: <Gift size={14} />, response: 'Como socio tenés descuentos exclusivos. Miralos en "Beneficios del Socio".' },
+    { id: 'eventos', label: 'Agenda y Novedades', icon: <Calendar size={14} />, response: 'Podés consultar los próximos eventos, fiestas patronales, actividades y novedades institucionales desde "Agenda Rural" en Inicio o en el botón "NOVEDADES" del menú inferior.' },
+    { id: 'beneficios', label: 'Beneficios', icon: <Gift size={14} />, response: 'Como socio podés consultar beneficios de comercios, profesionales e instituciones en "Beneficios del Socio" y conocer a las entidades en "Instituciones Adheridas" desde Inicio.' },
     { id: 'ayuda', label: 'Soporte', icon: <Info size={14} />, isSoporte: true },
 ];
 
@@ -27,7 +28,7 @@ export const Chatbot: React.FC = () => {
     const [messages, setMessages] = useState<Message[]>([
         {
             id: 'welcome',
-            text: '¡Hola! Soy SapucAI, tu asistente de Sociedad Rural Del Norte De Corrientes. ¿En qué puedo asesorarte hoy?',
+            text: '¡Hola! Soy SapucAI, el asistente de la Sociedad Rural del Norte de Corrientes. Podés preguntarme quiénes somos, en qué municipios trabajamos, qué ofrece la app o hacerme consultas sobre el campo y tus proyectos.',
             sender: 'bot',
             timestamp: new Date(),
         }
@@ -133,7 +134,7 @@ export const Chatbot: React.FC = () => {
                 setMessages(prev => [...prev, botMsg]);
             }, 600);
         } else {
-            handleSendMessage(option.label);
+            handleSendMessage(option.query || option.label);
         }
     };
 

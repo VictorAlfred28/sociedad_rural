@@ -4,8 +4,8 @@
   "description": "App oficial para socios, comercios y profesionales.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#00c853",
+  "background_color": "#f6f8f6",
+  "theme_color": "#1f3b2c",
   "orientation": "portrait",
   "icons": [
     {

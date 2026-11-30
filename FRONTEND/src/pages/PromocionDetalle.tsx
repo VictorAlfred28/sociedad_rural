@@ -191,12 +191,12 @@ export default function PromocionDetalle() {
           <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-transparent pointer-events-none" />
 
           {/* Volver */}
-          <button onClick={() => navigate(-1)} className="absolute top-4 left-4 size-10 rounded-2xl bg-white/30 backdrop-blur-md flex items-center justify-center text-white hover:bg-white/40 transition-colors shadow-sm z-10 active:scale-95">
+          <button onClick={() => navigate(-1)} className="absolute top-safe-4 left-4 size-10 rounded-2xl bg-white/30 backdrop-blur-md flex items-center justify-center text-white hover:bg-white/40 transition-colors shadow-sm z-10 active:scale-95">
             <span className="material-symbols-outlined">arrow_back</span>
           </button>
 
           {/* Favorito + Compartir */}
-          <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+          <div className="absolute top-safe-4 right-4 flex items-center gap-2 z-10">
             <button
               onClick={() => toggleFavorito(promocion.id)}
               disabled={isToggling}

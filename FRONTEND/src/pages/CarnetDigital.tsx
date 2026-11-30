@@ -52,7 +52,7 @@ export default function CarnetDigital() {
 
   return (
     <div className="relative flex min-h-screen w-full flex-col bg-[#f8f9fa] mx-auto max-w-md font-sans">
-      <header className="sticky top-0 z-50 flex items-center bg-[#f8f9fa] px-4 py-3 justify-between">
+      <header className="sticky top-0 z-50 flex items-center bg-[#f8f9fa] px-4 py-3 pt-safe-3 justify-between">
         <Link to="/home" className="flex size-10 items-center justify-center rounded-full bg-white shadow-sm border border-gray-100 text-gray-800">
           <span className="material-symbols-outlined text-xl">arrow_back_ios_new</span>
         </Link>

@@ -690,7 +690,7 @@ const startScanner = async () => {
 
             <div className="relative z-10 flex-1 flex flex-col">
                 {/* Header */}
-                <header className="px-6 pt-12 pb-6">
+                <header className="px-6 pt-safe-12 pb-6">
                     <div className="flex items-center justify-between mb-4">
                         <div>
                             <p className="text-stone-500 dark:text-stone-400 text-xs font-semibold uppercase tracking-widest">

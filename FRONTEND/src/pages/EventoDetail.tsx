@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import paisaje from '../assets/paisaje.png';
+import logoSrnc from '../assets/logo.jpg';
 
 interface EventoDetailData {
     id: string;
@@ -30,6 +31,7 @@ export default function EventoDetail() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [currentSlide, setCurrentSlide] = useState(0);
+    const [imgFailed, setImgFailed] = useState(false);
 
     const navigatingRef = React.useRef(false);
 
@@ -62,17 +64,14 @@ export default function EventoDetail() {
                 setLoading(false);
             }
         };
-        if (slug) fetchEvento();
+        if (slug) {
+            setImgFailed(false);
+            fetchEvento();
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [slug]);
 
-    const getImage = (ev: EventoDetailData) => {
-        if (ev.imagen_url) return ev.imagen_url;
-        if (ev.tipo === 'Social') return 'https://images.unsplash.com/photo-1472653431158-6364773b2a56?q=80&w=800&auto=format&fit=crop';
-        if (ev.tipo === 'Remate') return 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=800&auto=format&fit=crop';
-        if (ev.tipo === 'Festival' || ev.tipo === 'Exposición') return 'https://images.unsplash.com/photo-1560493676-04071c5f467b?q=80&w=800&auto=format&fit=crop';
-        return 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?q=80&w=800&auto=format&fit=crop';
-    };
+    const hasValidImage = Boolean(evento?.imagen_url && !imgFailed);
 
     const getBadgeClass = (tipo: string) => {
         if (tipo === 'Social') return 'bg-gradient-to-r from-purple-600 to-pink-600';
@@ -94,7 +93,7 @@ export default function EventoDetail() {
     if (error || !evento) {
         return (
             <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-stone-900 max-w-md mx-auto shadow-2xl">
-                <header className="flex items-center p-4">
+                <header className="flex items-center p-4 pt-safe-4">
                     <button onClick={handleBack} className="text-stone-800 dark:text-stone-100 flex size-10 items-center justify-center rounded-full hover:bg-stone-200 dark:hover:bg-stone-800 transition-colors">
                         <span className="material-symbols-outlined">arrow_back</span>
                     </button>
@@ -131,7 +130,7 @@ export default function EventoDetail() {
             ></div>
 
             {/* Header Flotante Transparente */}
-            <header className="absolute top-0 left-0 right-0 z-50 flex items-center justify-between p-4 bg-gradient-to-b from-black/60 to-transparent">
+            <header className="absolute top-0 left-0 right-0 z-50 flex items-center justify-between p-4 pt-safe-4 bg-gradient-to-b from-black/60 to-transparent">
                 <button
                     onClick={handleBack}
                     className="flex size-10 items-center justify-center rounded-full bg-black/20 text-white backdrop-blur-md hover:bg-black/40 transition-colors"
@@ -176,24 +175,33 @@ export default function EventoDetail() {
                                 ))}
                             </div>
                         </div>
-                    ) : (
+                    ) : hasValidImage ? (
                         <img
-                            src={getImage(evento)}
+                            src={evento.imagen_url!}
                             alt={evento.titulo}
                             referrerPolicy="no-referrer"
-                            onError={(e) => {
-                                e.currentTarget.src = 'https://images.unsplash.com/photo-1472653431158-6364773b2a56?q=80&w=800&auto=format&fit=crop';
-                                e.currentTarget.onerror = null;
-                            }}
+                            onError={() => setImgFailed(true)}
                             className="w-full h-full object-cover"
                         />
+                    ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-[#edf3ea] via-[#f8f5ec] to-[#e4ede0] dark:from-stone-800 dark:via-stone-900 dark:to-stone-800 flex items-center justify-center p-6">
+                            <div className="size-40 rounded-full bg-white shadow-xl border-2 border-[#245b31]/15 overflow-hidden flex items-center justify-center">
+                                <img
+                                    src={logoSrnc}
+                                    alt="Sociedad Rural del Norte de Corrientes"
+                                    className="w-full h-full object-cover scale-[1.16]"
+                                />
+                            </div>
+                        </div>
                     )}
 
-                    {!isVideo && !isCarousel && <div className="absolute inset-0 bg-gradient-to-t from-stone-900 via-stone-900/40 to-transparent pointer-events-none"></div>}
+                    {!isVideo && !isCarousel && hasValidImage && (
+                        <div className="absolute inset-0 bg-gradient-to-t from-stone-900 via-stone-900/40 to-transparent pointer-events-none"></div>
+                    )}
 
-                    <div className={`absolute bottom-6 left-6 text-white text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-[0.2em] shadow-lg flex items-center gap-1.5 z-20 ${getBadgeClass(evento.tipo || 'Social')}`}>
+                    <div className={`absolute bottom-6 left-6 text-white text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-[0.2em] shadow-lg flex items-center gap-1.5 z-20 ${getBadgeClass(evento.tipo || 'Sociedad Rural')}`}>
                         {esSocial && <span style={{ fontSize: '12px' }}>📱</span>}
-                        {evento.tipo || 'Redes'}
+                        {evento.tipo?.trim() || 'Sociedad Rural'}
                     </div>
                 </div>
 

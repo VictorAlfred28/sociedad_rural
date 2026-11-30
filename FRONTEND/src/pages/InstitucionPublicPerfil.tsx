@@ -69,7 +69,7 @@ export default function InstitucionPublicPerfil() {
                     </div>
                 )}
 
-                <div className="relative z-10 px-5 pt-10 pb-6">
+                <div className="relative z-10 px-5 pt-safe-10 pb-6">
                     <button
                         type="button"
                         onClick={() => navigate(-1)}
@@ -108,7 +108,7 @@ export default function InstitucionPublicPerfil() {
                 </div>
             </header>
 
-            <nav className="sticky top-0 z-20 bg-stone-50/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 py-2.5">
+            <nav className="sticky top-0 z-20 bg-stone-50/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 py-2.5 pt-safe-2-5">
                 <div className="max-w-3xl mx-auto flex gap-1.5 overflow-x-auto no-scrollbar">
                     {TAB_LABELS_INSTITUCION.map((tab) => {
                         const isActive = activeTab === tab.id;

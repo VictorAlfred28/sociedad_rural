@@ -177,7 +177,7 @@ export default function Cuotas() {
         }}
       ></div>
       <div className="relative z-10 flex-1 flex flex-col">
-      <header className="sticky top-0 z-50 flex items-center bg-white/80 dark:bg-stone-900/80 backdrop-blur-md p-4 justify-between border-b border-stone-200/50 dark:border-stone-700/50">
+      <header className="sticky top-0 z-50 flex items-center bg-white/80 dark:bg-stone-900/80 backdrop-blur-md p-4 pt-safe-4 justify-between border-b border-stone-200/50 dark:border-stone-700/50">
         <Link to="/home" className="text-stone-800 dark:text-stone-100 flex size-10 items-center justify-center rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
           <span className="material-symbols-outlined">arrow_back</span>
         </Link>

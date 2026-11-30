@@ -152,7 +152,7 @@ export default function AdminDashboard() {
         <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-admin-accent/5 rounded-full blur-[120px] pointer-events-none -translate-y-1/2 translate-x-1/3" />
 
         {/* Top Navbar */}
-        <header className="h-20 flex items-center justify-between px-6 bg-admin-bg/80 backdrop-blur-md border-b border-admin-border shrink-0 z-10 sticky top-0">
+        <header className="min-h-20 flex items-center justify-between px-6 py-3 pt-safe-3 bg-admin-bg/80 backdrop-blur-md border-b border-admin-border shrink-0 z-10 sticky top-0">
           <div className="flex items-center gap-4">
             <button
               className="md:hidden flex items-center justify-center size-10 rounded-lg hover:bg-admin-card admin-transition text-slate-400"

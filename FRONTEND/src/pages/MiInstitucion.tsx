@@ -265,7 +265,7 @@ export default function MiInstitucion() {
                     </div>
                 )}
 
-                <div className="relative z-10 px-5 pt-12 pb-5">
+                <div className="relative z-10 px-5 pt-safe-12 pb-5">
                     <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-3.5 min-w-0">
                             <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/25 overflow-hidden flex items-center justify-center shrink-0 shadow-md">
@@ -322,7 +322,7 @@ export default function MiInstitucion() {
             </header>
 
             {/* Navegación de las 5 Pestañas Institucionales */}
-            <nav className="sticky top-0 z-20 bg-stone-50/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 py-2.5">
+            <nav className="sticky top-0 z-20 bg-stone-50/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 py-2.5 pt-safe-2-5">
                 <div className="max-w-3xl mx-auto flex gap-1.5 overflow-x-auto no-scrollbar">
                     {TAB_LABELS_INSTITUCION.map((tab) => {
                         const isActive = activeTab === tab.id;

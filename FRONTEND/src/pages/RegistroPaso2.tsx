@@ -184,7 +184,7 @@ export default function RegistroPaso2() {
   return (
     <div className="relative flex h-screen w-full flex-col overflow-x-hidden bg-background-light dark:bg-background-dark text-slate-900 dark:text-slate-100 font-display">
       {/* Header */}
-      <header className="flex items-center px-4 pt-6 pb-2 justify-between">
+      <header className="flex items-center px-4 pt-safe-6 pb-2 justify-between">
         <Link
           to="/registro"
           className="flex items-center justify-center size-10 rounded-full hover:bg-primary/10 transition-colors"

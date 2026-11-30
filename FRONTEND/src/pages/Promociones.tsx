@@ -237,7 +237,7 @@ export default function Promociones() {
       {/* ══ HEADER ══════════════════════════════════════════════════════════ */}
       {/* ══ HEADER ══════════════════════════════════════════════════════════ */}
       <header className="sticky top-0 z-40 bg-white/80 dark:bg-stone-900/80 backdrop-blur-xl border-b border-stone-200/50 dark:border-stone-800 transition-all duration-300 shadow-sm">
-        <div className="flex items-center px-4 pt-4 pb-3 gap-3">
+        <div className="flex items-center px-4 pt-safe-4 pb-3 gap-3">
           <Link to="/home" className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-[#f4eedd] dark:bg-stone-800 hover:bg-[#e5dfce] transition-colors border border-[#e5dfce] dark:border-stone-700/50 shadow-sm">
             <span className="material-symbols-outlined text-stone-700 dark:text-stone-300">arrow_back</span>
           </Link>
