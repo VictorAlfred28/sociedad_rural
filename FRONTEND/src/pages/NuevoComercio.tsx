@@ -53,6 +53,7 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
         presidente_dni: '',
         presidente_telefono: '',
         cupo_empleados: 6,
+        password: '',
     });
 
     const [isLoading, setIsLoading] = useState(false);

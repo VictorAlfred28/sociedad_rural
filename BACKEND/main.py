@@ -27,6 +27,7 @@ from routers.crons_webhooks import router as crons_webhooks_router
 from routers.cuotas_pagos import router as cuotas_pagos_router
 from routers.eventos import router as eventos_router
 from routers.instituciones import router as instituciones_router
+from routers.instituciones_contenido import router as instituciones_contenido_router
 from routers.notificaciones import router as notificaciones_router
 from routers.ofertas import router as ofertas_router
 from routers.perfil import router as perfil_router
@@ -185,6 +186,7 @@ app.include_router(admin_users_router)
 app.include_router(perfil_router)
 app.include_router(comercios_empleados_router)
 app.include_router(instituciones_router)
+app.include_router(instituciones_contenido_router)
 app.include_router(ofertas_router)
 app.include_router(eventos_router)
 app.include_router(cuotas_pagos_router)

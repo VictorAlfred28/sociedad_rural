@@ -148,3 +148,160 @@ def test_cupo_estricto_6_empleados_rechaza_septimo():
         assert exc_info.value.status_code == 400
         assert "6" in exc_info.value.detail
 
+
+def _install_backend_stubs():
+    import os
+    import types
+    from unittest.mock import MagicMock
+
+    class _FakeLimiter:
+        def __init__(self, **kw):
+            pass
+        def limit(self, *a, **kw):
+            def dec(fn):
+                return fn
+            return dec
+
+    for mod_name, attrs in [
+        ("dotenv", {"load_dotenv": lambda *a, **kw: None}),
+        ("pytz", {"timezone": lambda tz: MagicMock()}),
+        ("requests", {"post": MagicMock(), "get": MagicMock(), "exceptions": types.SimpleNamespace(Timeout=TimeoutError, ConnectionError=ConnectionError, RequestException=Exception)}),
+        ("supabase", {"create_client": lambda *a, **kw: MagicMock(), "Client": object, "ClientOptions": lambda **kw: MagicMock()}),
+        ("firebase_admin", {"get_app": MagicMock(side_effect=ValueError("no app")), "initialize_app": MagicMock(), "credentials": types.SimpleNamespace(Certificate=MagicMock()), "messaging": MagicMock()}),
+        ("firebase_admin.credentials", {"Certificate": MagicMock()}),
+        ("firebase_admin.messaging", {"MulticastMessage": MagicMock()}),
+        ("slowapi", {"Limiter": _FakeLimiter, "_rate_limit_exceeded_handler": MagicMock()}),
+        ("slowapi.util", {"get_remote_address": MagicMock()}),
+        ("slowapi.errors", {"RateLimitExceeded": Exception}),
+    ]:
+        need_stub = False
+        try:
+            loaded = __import__(mod_name, fromlist=["*"])
+            if any(not hasattr(loaded, k) for k in attrs):
+                need_stub = True
+        except ImportError:
+            need_stub = True
+        if need_stub:
+            m = types.ModuleType(mod_name)
+            for k, v in attrs.items():
+                setattr(m, k, v)
+            sys.modules[mod_name] = m
+
+    os.environ.setdefault("SUPABASE_URL", "https://dummy.supabase.co")
+    os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "dummy-key")
+    os.environ.setdefault("SUPABASE_ANON_KEY", "dummy-anon")
+
+
+def _make_request(path: str, body: bytes = b"{}", content_type: str = "application/json"):
+    from starlette.requests import Request
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("utf-8"),
+        "query_string": b"",
+        "headers": [(b"content-type", content_type.encode("utf-8"))],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    }
+
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    return Request(scope, receive)
+
+
+def test_public_register_institucion_bloqueado_403():
+    """POST /api/register/institucion debe rechazar siempre con 403 Forbidden."""
+    from fastapi import HTTPException
+
+    _install_backend_stubs()
+    from routers.instituciones import register_institucion
+
+    req = _make_request("/api/register/institucion")
+    with pytest.raises(HTTPException) as exc_info:
+        register_institucion(request=req)
+    assert exc_info.value.status_code == 403
+    assert "administrador" in exc_info.value.detail.lower()
+
+
+def test_servicio_crear_institucion_bloquea_sin_admin_403():
+    """crear_institucion debe exigir is_admin_creation=True y admin_user válido."""
+    from unittest.mock import MagicMock
+    from fastapi import BackgroundTasks, HTTPException
+
+    _install_backend_stubs()
+    from services.institucion_service import crear_institucion
+
+    dto = InstitucionDTO(
+        denominacion="Asociación Test",
+        cuit="30712345678",
+        domicilio_fisico="Calle Falsa 123",
+        telefono="3794123456",
+        email="test@inst.org",
+        presidente_nombre="Juan Pérez",
+        municipio="San Cosme",
+    )
+
+    with pytest.raises(HTTPException) as exc1:
+        crear_institucion(dto, MagicMock(), BackgroundTasks(), is_admin_creation=False, admin_user=None)
+    assert exc1.value.status_code == 403
+
+    with pytest.raises(HTTPException) as exc2:
+        crear_institucion(dto, MagicMock(), BackgroundTasks(), is_admin_creation=True, admin_user=None)
+    assert exc2.value.status_code == 403
+
+
+def test_public_register_rechaza_rol_institucion_403():
+    """POST /api/register debe rechazar con 403 si un usuario manipula el payload enviando rol=INSTITUCION."""
+    import json
+    from fastapi import BackgroundTasks, HTTPException
+
+    _install_backend_stubs()
+    from routers.auth import register
+
+    payload = json.dumps({
+        "nombre_apellido": "Usuario Malicioso",
+        "dni_cuit": "30712345678",
+        "email": "attacker@example.com",
+        "telefono": "3794123456",
+        "rol": "INSTITUCION",
+        "password": "Password123!",
+    }).encode("utf-8")
+    req = _make_request("/api/register", body=payload)
+
+    coro = register(request=req, background_tasks=BackgroundTasks())
+    with pytest.raises(HTTPException) as exc_info:
+        try:
+            coro.send(None)
+        finally:
+            coro.close()
+    assert exc_info.value.status_code == 403
+    assert "institución" in exc_info.value.detail.lower()
+
+
+def test_admin_instituciones_requiere_dependencia_admin():
+    """POST /api/admin/instituciones debe requerir explícitamente get_current_admin."""
+    _install_backend_stubs()
+    from core.security import get_current_admin
+    from routers.instituciones import router
+
+    target = [
+        r for r in router.routes
+        if getattr(r, "path", None) == "/api/admin/instituciones" and "POST" in getattr(r, "methods", set())
+    ]
+    assert len(target) == 1
+    dep_calls = [d.call for d in target[0].dependant.dependencies]
+    assert get_current_admin in dep_calls
+
+

@@ -167,8 +167,20 @@ def crear_institucion(
 ) -> Dict[str, Any]:
     """
     Crea una Institución en Auth + public.profiles + public.instituciones.
-    Soporta tanto autorregistro público como alta manual desde Panel Admin ("Gestión Integral").
+    Restringido exclusivamente a administradores autorizados (Panel Admin -> Gestión Integral).
     """
+    if not is_admin_creation or admin_user is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Solo un administrador autorizado puede crear una cuenta de tipo Institución.",
+        )
+
+    if dto.password and dto.password.strip() and len(dto.password.strip()) < 6:
+        raise HTTPException(
+            status_code=400,
+            detail="La contraseña inicial de la institución debe tener al menos 6 caracteres.",
+        )
+
     email_norm = dto.email.lower().strip()
     cuit_norm = dto.cuit.strip()
 

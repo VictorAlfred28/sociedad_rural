@@ -77,19 +77,19 @@ def listar_instituciones_publicas(
         raise HTTPException(status_code=500, detail="Error interno al cargar instituciones")
 
 
-@router.post("/api/register/institucion", status_code=status.HTTP_201_CREATED)
+@router.post("/api/register/institucion", status_code=status.HTTP_403_FORBIDDEN)
 @limiter.limit("10/minute")
-def register_institucion(
-    institucion: InstitucionDTO,
-    request: Request,
-    background_tasks: BackgroundTasks,
-):
-    """Autorregistro público de una Institución (queda PENDIENTE hasta confirmación de email y aprobación admin)."""
-    return crear_institucion(
-        dto=institucion,
-        request=request,
-        background_tasks=background_tasks,
-        is_admin_creation=False,
+def register_institucion(request: Request):
+    """
+    Endpoint bloqueado por seguridad: el alta de Instituciones está restringida
+    exclusivamente a administradores autorizados (POST /api/admin/instituciones).
+    """
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            "El registro público de Instituciones está deshabilitado. "
+            "Solo un administrador autorizado puede dar de alta una Institución desde el panel de administración."
+        ),
     )
 
 

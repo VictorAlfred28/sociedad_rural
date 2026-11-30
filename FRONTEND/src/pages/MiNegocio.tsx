@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import BottomNav from '../components/BottomNav';
 import { useAuth } from '../context/AuthContext';
 import { Html5Qrcode } from 'html5-qrcode';
@@ -669,6 +669,12 @@ const startScanner = async () => {
     const inputClass =
         'w-full rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary/50 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 h-12 px-4 text-sm';
 
+    // Las cuentas de tipo INSTITUCION tienen su propio Perfil Institucional (/mi-institucion),
+    // diferenciado de Comercios (sin Promociones, Descuentos ni Beneficios).
+    if (user?.rol === 'INSTITUCION') {
+        return <Navigate to="/mi-institucion" replace />;
+    }
+
     return (
         <div className="relative min-h-screen flex flex-col font-display bg-stone-50 dark:bg-stone-900 text-stone-900 dark:text-stone-100">
             {/* Fondo con imagen sutil de ganadería/campo */}
@@ -688,10 +694,10 @@ const startScanner = async () => {
                     <div className="flex items-center justify-between mb-4">
                         <div>
                             <p className="text-stone-500 dark:text-stone-400 text-xs font-semibold uppercase tracking-widest">
-                                {user?.rol === 'INSTITUCION' ? 'Panel de Institución' : 'Panel de Comercio'}
+                                Panel de Comercio
                             </p>
                             <h1 className="text-2xl font-extrabold mt-1 text-stone-800 dark:text-stone-100">
-                                {user?.rol === 'INSTITUCION' ? 'Publicaciones Institucionales' : 'Mi Negocio'}
+                                Mi Negocio
                             </h1>
                             <p className="text-emerald-700 dark:text-emerald-500 font-medium text-sm mt-0.5">{user?.nombre_apellido}</p>
                         </div>

@@ -210,29 +210,25 @@ def create_oferta(oferta: OfertaCreate, request: Request, background_tasks: Back
     if not user_id:
         raise HTTPException(status_code=401, detail="No autorizado.")
 
-    # Verificar que el usuario sea un COMERCIO o una INSTITUCION aprobada
+    # Verificar que el usuario sea un COMERCIO aprobado (las instituciones usan su propio módulo de contenidos)
     emisor_nombre = None
     comercio_check = supabase.table("comercios").select("id, nombre_comercio").eq("id", user_id).execute()
     if comercio_check.data:
         emisor_nombre = comercio_check.data[0].get("nombre_comercio", "Un comercio")
     else:
-        inst_check = supabase.table("instituciones").select("id, denominacion").eq("id", user_id).execute()
-        if inst_check.data:
-            emisor_nombre = inst_check.data[0].get("denominacion", "Una institución")
-        else:
-            perfil_check = (
-                supabase.table("profiles")
-                .select("rol, estado, nombre_apellido")
-                .eq("id", user_id)
-                .execute()
-            )
-            if perfil_check.data and perfil_check.data[0].get("rol") in ("COMERCIO", "INSTITUCION") and perfil_check.data[0].get("estado") == "APROBADO":
-                emisor_nombre = perfil_check.data[0].get("nombre_apellido", "Una entidad adherida")
+        perfil_check = (
+            supabase.table("profiles")
+            .select("rol, estado, nombre_apellido")
+            .eq("id", user_id)
+            .execute()
+        )
+        if perfil_check.data and perfil_check.data[0].get("rol") == "COMERCIO" and perfil_check.data[0].get("estado") == "APROBADO":
+            emisor_nombre = perfil_check.data[0].get("nombre_apellido", "Un comercio adherido")
 
     if not emisor_nombre:
         raise HTTPException(
             status_code=403,
-            detail="Solo los comercios e instituciones aprobadas pueden crear ofertas y beneficios.",
+            detail="Solo los comercios aprobados pueden crear promociones, descuentos y beneficios.",
         )
 
     try:

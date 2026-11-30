@@ -4,8 +4,6 @@ import { PasswordInput } from '../components/ui/PasswordInput';
 import { ValidatedInput } from '../components/ui/ValidatedInput';
 import { ComercioDTO } from '../types/comercio';
 import { ComercioForm } from '../components/forms/ComercioForm';
-import { InstitucionDTO } from '../types/institucion';
-import { InstitucionForm } from '../components/forms/InstitucionForm';
 import type { FieldState } from '../utils/validations';
 import {
   validateDNI,
@@ -18,7 +16,7 @@ import {
   sanitizePhone,
 } from '../utils/validations';
 
-type Rol = 'SOCIO' | 'COMERCIO' | 'INSTITUCION';
+type Rol = 'SOCIO' | 'COMERCIO';
 
 interface SocioFormData {
   nombre_apellido: string;
@@ -51,7 +49,10 @@ export default function Registro() {
     return defaultValue;
   };
 
-  const [rol, setRol] = useState<Rol | null>(() => loadSavedData('rol', null));
+  const [rol, setRol] = useState<Rol | null>(() => {
+    const savedRol = loadSavedData('rol', null);
+    return savedRol === 'SOCIO' || savedRol === 'COMERCIO' ? savedRol : null;
+  });
 
   const [socioData, setSocioData] = useState<SocioFormData>(() =>
     loadSavedData('socioData', {
@@ -89,34 +90,13 @@ export default function Registro() {
     })
   );
 
-  const [institucionData, setInstitucionData] = useState<InstitucionDTO>(() =>
-    loadSavedData('institucionData', {
-      denominacion: '',
-      cuit: '',
-      tipo_institucion: 'Asociación Civil',
-      personeria_juridica: '',
-      domicilio_fisico: '',
-      municipio: '',
-      barrio: '',
-      provincia: 'Corrientes',
-      telefono: '',
-      email: '',
-      presidente_nombre: '',
-      presidente_dni: '',
-      presidente_telefono: '',
-      password: '',
-    })
-  );
-  const [institucionLoading, setInstitucionLoading] = useState(false);
-  const [institucionError, setInstitucionError] = useState('');
-
   // ── Guardar en sessionStorage ─────────────────────────────────
   React.useEffect(() => {
     sessionStorage.setItem(
       'registro_form_data',
-      JSON.stringify({ rol, socioData, comercioData, institucionData })
+      JSON.stringify({ rol, socioData, comercioData })
     );
-  }, [rol, socioData, comercioData, institucionData]);
+  }, [rol, socioData, comercioData]);
 
   // ── Handlers ──────────────────────────────────────────────────
   const handleSocioChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -215,7 +195,7 @@ export default function Registro() {
   }, [socioPassword]);
 
   // ── Submit ────────────────────────────────────────────────────
-  const handleNext = async (e: React.FormEvent) => {
+  const handleNext = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (rol === 'SOCIO') {
@@ -289,56 +269,7 @@ export default function Registro() {
           },
         },
       });
-    } else if (rol === 'INSTITUCION') {
-      setInstitucionError('');
-      setInstitucionLoading(true);
-      try {
-        const resp = await fetch(
-          `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/register/institucion`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(institucionData),
-          }
-        );
-        const data = await resp.json();
-        if (!resp.ok) {
-          const detail = Array.isArray(data.detail)
-            ? data.detail.map((d: any) => d.msg).join(' · ')
-            : data.detail;
-          setInstitucionError(detail || 'No se pudo completar el registro de la institución.');
-          return;
-        }
-        sessionStorage.removeItem('registro_form_data');
-        navigate('/registro-exitoso', {
-          state: {
-            user_id: data.user_id,
-            email: institucionData.email,
-            nombre: institucionData.denominacion,
-            rol: 'INSTITUCION',
-            requireEmailVerification: true,
-          },
-        });
-      } catch {
-        setInstitucionError('Error de conexión con el servidor. Intentá nuevamente.');
-      } finally {
-        setInstitucionLoading(false);
-      }
     }
-  };
-
-  const handleInstitucionChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
-    let finalValue = value;
-    if (name === 'telefono' || name === 'presidente_telefono') {
-      finalValue = sanitizePhone(value).slice(0, 15);
-    } else if (name === 'cuit' || name === 'presidente_dni') {
-      finalValue = value.replace(/\D/g, '').slice(0, 11);
-    }
-    setInstitucionData((prev) => ({
-      ...prev,
-      [name]: finalValue,
-    }));
   };
 
   // ── Password wrapper classes ───────────────────────────────────
@@ -377,13 +308,7 @@ export default function Registro() {
       <div className="flex flex-col gap-3 p-4">
         <div className="flex gap-6 justify-between">
           <p className="text-slate-900 dark:text-slate-100 text-base font-medium leading-normal">
-            {!rol
-              ? 'Tipo de Registro'
-              : rol === 'SOCIO'
-              ? 'Datos del Socio'
-              : rol === 'COMERCIO'
-              ? 'Datos del Comercio'
-              : 'Datos de la Institución'}
+            {!rol ? 'Tipo de Registro' : rol === 'SOCIO' ? 'Datos del Socio' : 'Datos del Comercio'}
           </p>
           <p className="text-slate-900 dark:text-slate-100 text-sm font-normal leading-normal">1/3</p>
         </div>
@@ -432,22 +357,6 @@ export default function Registro() {
               <span className="font-bold text-lg text-slate-900 dark:text-slate-100">Comercio</span>
               <span className="text-slate-500 dark:text-slate-400 text-sm mt-0.5">
                 Empresa o negocio adherido a la institución.
-              </span>
-            </div>
-            <span className="material-symbols-outlined text-primary group-hover:translate-x-1 transition-transform">chevron_right</span>
-          </button>
-
-          <button
-            onClick={() => setRol('INSTITUCION')}
-            className="group flex items-center gap-5 p-5 rounded-2xl border-2 border-primary/30 bg-white dark:bg-slate-900 hover:border-primary hover:shadow-lg hover:shadow-primary/10 transition-all text-left"
-          >
-            <div className="flex items-center justify-center w-14 h-14 rounded-xl bg-primary/10 text-primary shrink-0">
-              <span className="material-symbols-outlined" style={{ fontSize: '32px' }}>account_balance</span>
-            </div>
-            <div className="flex flex-col flex-1">
-              <span className="font-bold text-lg text-slate-900 dark:text-slate-100">Institución</span>
-              <span className="text-slate-500 dark:text-slate-400 text-sm mt-0.5">
-                Entidad adherida (asociación, cooperativa, club) con cupo para hasta 6 socios-empleados.
               </span>
             </div>
             <span className="material-symbols-outlined text-primary group-hover:translate-x-1 transition-transform">chevron_right</span>
@@ -656,33 +565,6 @@ export default function Registro() {
             mode="PUBLIC"
             buttonText="Siguiente Paso"
             showPasswordHint={true}
-          />
-        </>
-      )}
-
-      {/* ── FORMULARIO INSTITUCIÓN ── */}
-      {rol === 'INSTITUCION' && (
-        <>
-          <div className="px-4 pt-4 pb-2">
-            <h3 className="text-slate-900 dark:text-slate-100 tracking-tight text-2xl font-bold leading-tight">
-              Datos de la Institución
-            </h3>
-            <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-              Ingresá los datos institucionales y del presidente. Luego de ser aprobada podrás dar de alta hasta 6 socios-empleados.
-            </p>
-          </div>
-          {institucionError && (
-            <div className="mx-4 mt-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-sm font-medium">
-              {institucionError}
-            </div>
-          )}
-          <InstitucionForm
-            formData={institucionData}
-            onChange={handleInstitucionChange}
-            onSubmit={handleNext}
-            isLoading={institucionLoading}
-            mode="PUBLIC"
-            buttonText="Enviar Solicitud de Institución"
           />
         </>
       )}

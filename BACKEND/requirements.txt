@@ -13,4 +13,5 @@ pytz
 pandas
 openpyxl
 reportlab
+pillow
 openai

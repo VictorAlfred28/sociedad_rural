@@ -9,7 +9,7 @@ const HISTORY_KEY = 'lupita_history';
 interface Item {
   id: string;
   nombre: string;
-  tipo: 'evento' | 'comercio' | 'profesional' | 'municipio' | 'producto' | 'Módulo' | 'Categoría';
+  tipo: 'evento' | 'comercio' | 'institucion' | 'profesional' | 'municipio' | 'producto' | 'Módulo' | 'Categoría';
   subtipo?: string;
   municipio?: string;
   slug?: string;
@@ -116,13 +116,14 @@ const MONTHS: Record<string, number> = {
 };
 
 const TYPE_CFG = {
-  evento:      { label: 'Evento',       icon: 'event',         cls: 'text-emerald-600',   bg: 'bg-emerald-50' },
-  comercio:    { label: 'Comercio',     icon: 'storefront',    cls: 'text-amber-600',     bg: 'bg-amber-50' },
-  profesional: { label: 'Profesional',  icon: 'person_pin',    cls: 'text-blue-600',      bg: 'bg-blue-50' },
-  municipio:   { label: 'Localidad',    icon: 'location_city', cls: 'text-purple-600',    bg: 'bg-purple-50' },
-  producto:    { label: 'Producto',     icon: 'category',      cls: 'text-rose-600',      bg: 'bg-rose-50' },
-  Módulo:      { label: 'Sección',      icon: 'widgets',       cls: 'text-stone-700',     bg: 'bg-stone-200' },
-  Categoría:   { label: 'Categoría',    icon: 'category',      cls: 'text-indigo-600',    bg: 'bg-indigo-50' },
+  evento:      { label: 'Evento',       plural: 'Eventos',       icon: 'event',           cls: 'text-emerald-600',   bg: 'bg-emerald-50' },
+  comercio:    { label: 'Comercio',     plural: 'Comercios',     icon: 'storefront',      cls: 'text-amber-600',     bg: 'bg-amber-50' },
+  institucion: { label: 'Institución',  plural: 'Instituciones', icon: 'account_balance', cls: 'text-teal-700',      bg: 'bg-teal-50' },
+  profesional: { label: 'Profesional',  plural: 'Profesionales', icon: 'person_pin',      cls: 'text-blue-600',      bg: 'bg-blue-50' },
+  municipio:   { label: 'Localidad',    plural: 'Localidades',   icon: 'location_city',   cls: 'text-purple-600',    bg: 'bg-purple-50' },
+  producto:    { label: 'Producto',     plural: 'Productos',     icon: 'category',        cls: 'text-rose-600',      bg: 'bg-rose-50' },
+  Módulo:      { label: 'Sección',      plural: 'Secciones',     icon: 'widgets',         cls: 'text-stone-700',     bg: 'bg-stone-200' },
+  Categoría:   { label: 'Categoría',    plural: 'Categorías',    icon: 'category',        cls: 'text-indigo-600',    bg: 'bg-indigo-50' },
 } as const;
 
 export default function Buscador() {
@@ -153,9 +154,10 @@ export default function Buscador() {
     if (loaded || loading) return;
     setLoading(true);
     try {
-      const [evR, comR, profR, munR] = await Promise.allSettled([
+      const [evR, comR, instR, profR, munR] = await Promise.allSettled([
         fetch(`${API}/api/eventos`).then(r => r.json()),
         fetch(`${API}/api/comercios`).then(r => r.json()),
+        fetch(`${API}/api/instituciones`).then(r => r.json()),
         fetch(`${API}/api/profesionales`).then(r => r.json()),
         fetch(`${API}/api/municipios`).then(r => r.json()),
       ]);
@@ -173,6 +175,17 @@ export default function Buscador() {
         for (const c of comR.value.comercios || [])
           items.push({ id: c.id, nombre: c.nombre_comercio, tipo: 'comercio',
             subtipo: c.rubro || 'Comercio', municipio: c.municipio });
+
+      if (instR.status === 'fulfilled')
+        for (const inst of instR.value.instituciones || [])
+          items.push({
+            id: inst.id,
+            nombre: inst.denominacion || inst.nombre_apellido || 'Institución',
+            tipo: 'institucion',
+            subtipo: inst.tipo_institucion || 'Institución',
+            municipio: inst.municipio,
+            route: `/instituciones/${inst.id}`,
+          });
 
       if (profR.status === 'fulfilled') {
         const profs = profR.value.profesionales || profR.value.data || [];
@@ -280,6 +293,7 @@ export default function Buscador() {
   // Grouper logic for UI display
   const grouped = {
     intents:     suggestions.filter(r => r.tipo === 'Módulo' || r.tipo === 'Categoría').slice(0, 3),
+    institucion: suggestions.filter(r => r.tipo === 'institucion').slice(0, 5),
     evento:      suggestions.filter(r => r.tipo === 'evento').slice(0, 5),
     comercio:    suggestions.filter(r => r.tipo === 'comercio').slice(0, 5),
     profesional: suggestions.filter(r => r.tipo === 'profesional').slice(0, 5),
@@ -492,7 +506,7 @@ export default function Buscador() {
               if (!items.length) return null;
               if (activeFilter && activeFilter !== keyGroup && keyGroup !== 'intents') return null; // intents shows always if matched
               
-              const titleGroup = keyGroup === 'intents' ? 'Sugerencias' : TYPE_CFG[keyGroup as keyof typeof TYPE_CFG]?.label + 's';
+              const titleGroup = keyGroup === 'intents' ? 'Sugerencias' : TYPE_CFG[keyGroup as keyof typeof TYPE_CFG]?.plural;
               
               return (
                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} key={keyGroup}>

@@ -26,6 +26,7 @@ const NuevoComercio = React.lazy(() => import('./pages/NuevoComercio'));
 const CambioPassword = React.lazy(() => import('./pages/CambioPassword'));
 const MiNegocio = React.lazy(() => import('./pages/MiNegocio'));
 const MiInstitucion = React.lazy(() => import('./pages/MiInstitucion'));
+const InstitucionPublicPerfil = React.lazy(() => import('./pages/InstitucionPublicPerfil'));
 const Preferencias = React.lazy(() => import('./pages/Preferencias'));
 const ValidaSocioPublico = React.lazy(() => import('./pages/ValidaSocioPublico'));
 const ValidaQRDinamico = React.lazy(() => import('./pages/ValidaQRDinamico'));
@@ -128,6 +129,7 @@ export default function App() {
           <Route path="/cambio-password" element={<ProtectedRoute skipPasswordCheck={true}><CambioPassword /></ProtectedRoute>} />
           <Route path="/mi-negocio" element={<ProtectedRoute><MiNegocio /></ProtectedRoute>} />
           <Route path="/mi-institucion" element={<ProtectedRoute><MiInstitucion /></ProtectedRoute>} />
+          <Route path="/instituciones/:id" element={<ProtectedRoute><InstitucionPublicPerfil /></ProtectedRoute>} />
           <Route path="/pagar-cuota" element={<ProtectedRoute><EnConstruccion /></ProtectedRoute>} />
 
           {/* Rutas Protegidas solo para Administradores */}

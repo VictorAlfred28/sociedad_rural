@@ -389,40 +389,40 @@ export function InstitucionForm({
                 </div>
             </div>
 
-            {/* Contraseña (solo autorregistro público) */}
-            {!isAdmin && (
-                <div {...fieldContainerProps}>
-                    <label className={labelClass}>Contraseña de Acceso *</label>
-                    <div className="relative">
-                        <Icon name="lock" />
-                        <input
-                            name="password"
-                            type={showPassword ? 'text' : 'password'}
-                            value={formData.password || ''}
-                            onChange={onChange}
-                            className={`${inputClass} pr-12`}
-                            placeholder="Mínimo 6 caracteres"
-                            minLength={6}
-                            required
-                        />
-                        <button
-                            type="button"
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                        >
-                            <span className="material-symbols-outlined text-xl">
-                                {showPassword ? 'visibility_off' : 'visibility'}
-                            </span>
-                        </button>
-                    </div>
+            {/* Contraseña inicial de acceso (opcional en Admin: si queda vacía usa SRNC2026!) */}
+            <div {...fieldContainerProps}>
+                <label className={labelClass}>
+                    {isAdmin ? 'Contraseña Inicial de Acceso (Opcional)' : 'Contraseña de Acceso *'}
+                </label>
+                <div className="relative">
+                    <Icon name="lock" />
+                    <input
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={formData.password || ''}
+                        onChange={onChange}
+                        className={`${inputClass} pr-12`}
+                        placeholder={isAdmin ? 'Dejar vacío para usar SRNC2026!' : 'Mínimo 6 caracteres'}
+                        minLength={isAdmin ? undefined : 6}
+                        required={!isAdmin}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    >
+                        <span className="material-symbols-outlined text-xl">
+                            {showPassword ? 'visibility_off' : 'visibility'}
+                        </span>
+                    </button>
                 </div>
-            )}
+            </div>
 
             {showPasswordHint && isAdmin && (
                 <div className="p-3 rounded-xl bg-admin-accent/10 border border-admin-accent/20 text-xs text-slate-300 flex items-center gap-2">
                     <span className="material-symbols-outlined text-admin-accent text-base">info</span>
                     <span>
-                        La institución se creará con clave temporal <strong>SRNC2026!</strong> y cupo inicial de{' '}
+                        Si dejás la contraseña vacía se asignará <strong>SRNC2026!</strong> (deberá cambiarla al primer ingreso). Cupo inicial:{' '}
                         <strong>{formData.cupo_empleados ?? 6} socios-empleados</strong>.
                     </span>
                 </div>

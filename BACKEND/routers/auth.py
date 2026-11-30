@@ -146,10 +146,22 @@ async def register(
             logger.error(f"Error validando RegisterRequest")
             raise HTTPException(400, "Error en los datos enviados.")
 
-        rol_asignado = (socio.rol or "SOCIO").upper()
-  
+        rol_asignado = (socio.rol or "SOCIO").upper().strip()
+
+        if rol_asignado == "INSTITUCION":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "No tenés permisos para crear una cuenta de tipo Institución desde el registro público. "
+                    "Solo un administrador autorizado puede darla de alta."
+                ),
+            )
+
         if rol_asignado not in ("SOCIO", "COMERCIO"):
-            rol_asignado = "SOCIO"
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Tipo de cuenta no permitido en el registro público. Solo se permite SOCIO o COMERCIO.",
+            )
 
         if rol_asignado == "SOCIO" and socio.isStudent and not socio.studentCertificate and not constancia_file:
             raise HTTPException(

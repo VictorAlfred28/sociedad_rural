@@ -149,6 +149,21 @@ EXPECTED_ROUTES = sorted([
     # Módulo Inscripción inicial ($5.000 pago único)
     ("GET", "/api/inscripcion/info"),
     ("POST", "/api/inscripcion/comprobante"),
+    # Módulo Instituciones Etapa 2 — Perfil 5 pestañas, Contenidos, Media y Moderación (14 rutas)
+    ("GET", "/api/mi-institucion/perfil"),
+    ("PUT", "/api/mi-institucion/informacion"),
+    ("PUT", "/api/mi-institucion/contacto"),
+    ("POST", "/api/mi-institucion/media"),
+    ("DELETE", "/api/mi-institucion/media"),
+    ("GET", "/api/mi-institucion/publicaciones"),
+    ("POST", "/api/mi-institucion/publicaciones"),
+    ("PUT", "/api/mi-institucion/publicaciones/{pub_id}"),
+    ("DELETE", "/api/mi-institucion/publicaciones/{pub_id}"),
+    ("GET", "/api/instituciones/{institucion_id}/perfil"),
+    ("GET", "/api/instituciones/{institucion_id}/publicaciones"),
+    ("GET", "/api/admin/instituciones/publicaciones"),
+    ("PATCH", "/api/admin/instituciones/publicaciones/{pub_id}/moderacion"),
+    ("DELETE", "/api/admin/instituciones/publicaciones/{pub_id}"),
 ])
 
 

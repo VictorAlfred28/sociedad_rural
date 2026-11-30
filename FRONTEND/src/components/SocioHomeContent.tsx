@@ -200,7 +200,7 @@ export default function SocioHomeContent({ isFamiliar = false, isComercio = fals
                         <div className="relative z-10 w-full flex flex-col items-start pr-1">
                             <h3 className="text-[17px] font-bold text-[#1a261a] leading-tight" style={{ fontFamily: 'Georgia, serif' }}>Mi Institución</h3>
                             <div className="w-5 h-[2px] bg-[#1f3b2c] my-2" />
-                            <p className="text-[12px] text-[#555] leading-[1.3]">Gestioná hasta 6 empleados, datos y promociones.</p>
+                            <p className="text-[12px] text-[#555] leading-[1.3]">Gestioná tu perfil, actividades, servicios y novedades.</p>
                         </div>
                     </Link>
                 ) : isComercio ? (
