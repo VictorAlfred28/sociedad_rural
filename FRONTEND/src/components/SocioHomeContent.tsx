@@ -293,6 +293,41 @@ export default function SocioHomeContent({ isFamiliar = false, isComercio = fals
                     </div>
                 </Link>
             </div>
+
+            {/* 5. Acceso compacto al Directorio de Instituciones Adheridas */}
+            <Link
+                to="/instituciones"
+                className="relative overflow-hidden mt-3.5 flex items-center justify-between gap-3 px-4 py-3.5 rounded-[18px] transition-all duration-200 ease-in-out hover:-translate-y-0.5 active:scale-[0.98] group"
+                style={{
+                    ...cardStyle,
+                    minHeight: 'auto',
+                }}
+            >
+                <div className="flex items-center gap-3 min-w-0 relative z-10">
+                    <div className="w-[40px] h-[40px] rounded-full flex items-center justify-center bg-[#1f3b2c] shadow-[0px_4px_8px_rgba(31,59,44,0.3)] shrink-0 transform transition-transform group-hover:scale-105">
+                        <span
+                            className="material-symbols-outlined text-[20px] text-[#F8F3E6]"
+                            style={{ fontVariationSettings: "'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24" }}
+                        >
+                            account_balance
+                        </span>
+                    </div>
+                    <div className="min-w-0">
+                        <h3
+                            className="text-[15px] font-bold text-[#1a261a] leading-tight"
+                            style={{ fontFamily: 'Georgia, serif' }}
+                        >
+                            Instituciones Adheridas
+                        </h3>
+                        <p className="text-[11.5px] text-[#555] leading-snug mt-0.5 truncate">
+                            Explorá entidades, actividades, servicios y novedades.
+                        </p>
+                    </div>
+                </div>
+                <span className="material-symbols-outlined text-[20px] text-[#1f3b2c] shrink-0 relative z-10 group-hover:translate-x-0.5 transition-transform">
+                    chevron_right
+                </span>
+            </Link>
         </div>
     );
 }

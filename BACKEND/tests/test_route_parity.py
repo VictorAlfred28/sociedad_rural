@@ -159,6 +159,8 @@ EXPECTED_ROUTES = sorted([
     ("POST", "/api/mi-institucion/publicaciones"),
     ("PUT", "/api/mi-institucion/publicaciones/{pub_id}"),
     ("DELETE", "/api/mi-institucion/publicaciones/{pub_id}"),
+    ("GET", "/api/instituciones/publicaciones"),
+    ("GET", "/api/instituciones/publicaciones/{pub_id}"),
     ("GET", "/api/instituciones/{institucion_id}/perfil"),
     ("GET", "/api/instituciones/{institucion_id}/publicaciones"),
     ("GET", "/api/admin/instituciones/publicaciones"),

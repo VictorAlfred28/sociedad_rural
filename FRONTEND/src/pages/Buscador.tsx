@@ -9,7 +9,18 @@ const HISTORY_KEY = 'lupita_history';
 interface Item {
   id: string;
   nombre: string;
-  tipo: 'evento' | 'comercio' | 'institucion' | 'profesional' | 'municipio' | 'producto' | 'Módulo' | 'Categoría';
+  tipo:
+    | 'evento'
+    | 'comercio'
+    | 'institucion'
+    | 'actividad_inst'
+    | 'novedad_inst'
+    | 'servicio_inst'
+    | 'profesional'
+    | 'municipio'
+    | 'producto'
+    | 'Módulo'
+    | 'Categoría';
   subtipo?: string;
   municipio?: string;
   slug?: string;
@@ -102,6 +113,20 @@ const searchMap = [
     icon: "person"
   },
   {
+    keywords: ["institucion", "instituciones", "entidad", "entidades", "asociacion", "cooperativa", "federacion"],
+    route: "/instituciones",
+    type: "Módulo" as const,
+    title: "Instituciones Adheridas",
+    icon: "account_balance"
+  },
+  {
+    keywords: ["novedades", "comunicados", "anuncios", "convocatorias"],
+    route: "/eventos?tab=novedades",
+    type: "Módulo" as const,
+    title: "Novedades Institucionales",
+    icon: "campaign"
+  },
+  {
     keywords: ["negocio", "mi negocio", "admin", "administrar", "panel"],
     route: "/mi-negocio",
     type: "Módulo" as const,
@@ -116,14 +141,17 @@ const MONTHS: Record<string, number> = {
 };
 
 const TYPE_CFG = {
-  evento:      { label: 'Evento',       plural: 'Eventos',       icon: 'event',           cls: 'text-emerald-600',   bg: 'bg-emerald-50' },
-  comercio:    { label: 'Comercio',     plural: 'Comercios',     icon: 'storefront',      cls: 'text-amber-600',     bg: 'bg-amber-50' },
-  institucion: { label: 'Institución',  plural: 'Instituciones', icon: 'account_balance', cls: 'text-teal-700',      bg: 'bg-teal-50' },
-  profesional: { label: 'Profesional',  plural: 'Profesionales', icon: 'person_pin',      cls: 'text-blue-600',      bg: 'bg-blue-50' },
-  municipio:   { label: 'Localidad',    plural: 'Localidades',   icon: 'location_city',   cls: 'text-purple-600',    bg: 'bg-purple-50' },
-  producto:    { label: 'Producto',     plural: 'Productos',     icon: 'category',        cls: 'text-rose-600',      bg: 'bg-rose-50' },
-  Módulo:      { label: 'Sección',      plural: 'Secciones',     icon: 'widgets',         cls: 'text-stone-700',     bg: 'bg-stone-200' },
-  Categoría:   { label: 'Categoría',    plural: 'Categorías',    icon: 'category',        cls: 'text-indigo-600',    bg: 'bg-indigo-50' },
+  evento:         { label: 'Evento',       plural: 'Eventos',                    icon: 'event',           cls: 'text-emerald-600',   bg: 'bg-emerald-50' },
+  comercio:       { label: 'Comercio',     plural: 'Comercios',                  icon: 'storefront',      cls: 'text-amber-600',     bg: 'bg-amber-50' },
+  institucion:    { label: 'Institución',  plural: 'Instituciones',              icon: 'account_balance', cls: 'text-teal-700',      bg: 'bg-teal-50' },
+  actividad_inst: { label: 'Actividad',    plural: 'Actividades Institucionales', icon: 'event_available', cls: 'text-emerald-700',   bg: 'bg-emerald-50' },
+  novedad_inst:   { label: 'Novedad',      plural: 'Novedades Institucionales',   icon: 'campaign',        cls: 'text-amber-700',     bg: 'bg-amber-50' },
+  servicio_inst:  { label: 'Servicio',     plural: 'Servicios Institucionales',   icon: 'handyman',        cls: 'text-teal-700',      bg: 'bg-teal-50' },
+  profesional:    { label: 'Profesional',  plural: 'Profesionales',              icon: 'person_pin',      cls: 'text-blue-600',      bg: 'bg-blue-50' },
+  municipio:      { label: 'Localidad',    plural: 'Localidades',                icon: 'location_city',   cls: 'text-purple-600',    bg: 'bg-purple-50' },
+  producto:       { label: 'Producto',     plural: 'Productos',                  icon: 'category',        cls: 'text-rose-600',      bg: 'bg-rose-50' },
+  Módulo:         { label: 'Sección',      plural: 'Secciones',                  icon: 'widgets',         cls: 'text-stone-700',     bg: 'bg-stone-200' },
+  Categoría:      { label: 'Categoría',    plural: 'Categorías',                 icon: 'category',        cls: 'text-indigo-600',    bg: 'bg-indigo-50' },
 } as const;
 
 export default function Buscador() {
@@ -154,10 +182,11 @@ export default function Buscador() {
     if (loaded || loading) return;
     setLoading(true);
     try {
-      const [evR, comR, instR, profR, munR] = await Promise.allSettled([
-        fetch(`${API}/api/eventos`).then(r => r.json()),
+      const [evR, comR, instR, instPubsR, profR, munR] = await Promise.allSettled([
+        fetch(`${API}/api/eventos?incluir_instituciones=false`).then(r => r.json()),
         fetch(`${API}/api/comercios`).then(r => r.json()),
         fetch(`${API}/api/instituciones`).then(r => r.json()),
+        fetch(`${API}/api/instituciones/publicaciones?limit=150`).then(r => r.json()),
         fetch(`${API}/api/profesionales`).then(r => r.json()),
         fetch(`${API}/api/municipios`).then(r => r.json()),
       ]);
@@ -165,11 +194,13 @@ export default function Buscador() {
       const items: Item[] = [];
 
       if (evR.status === 'fulfilled')
-        for (const ev of evR.value.eventos || [])
+        for (const ev of evR.value.eventos || []) {
+          if (ev.origen === 'institucion' || ev.fuente === 'institucion') continue;
           items.push({ id: ev.id, nombre: ev.titulo, tipo: 'evento',
             subtipo: ev.tipo || 'Evento',
             municipio: ev.lugar && ev.lugar !== 'A definir' ? ev.lugar : undefined,
             slug: ev.slug });
+        }
 
       if (comR.status === 'fulfilled')
         for (const c of comR.value.comercios || [])
@@ -186,6 +217,25 @@ export default function Buscador() {
             municipio: inst.municipio,
             route: `/instituciones/${inst.id}`,
           });
+
+      if (instPubsR.status === 'fulfilled')
+        for (const pub of instPubsR.value.publicaciones || []) {
+          if (pub.estado && pub.estado !== 'publicado') continue;
+          const mappedTipo: Item['tipo'] =
+            pub.tipo === 'actividad'
+              ? 'actividad_inst'
+              : pub.tipo === 'novedad'
+              ? 'novedad_inst'
+              : 'servicio_inst';
+          items.push({
+            id: `pub_${pub.id}`,
+            nombre: pub.titulo || 'Publicación institucional',
+            tipo: mappedTipo,
+            subtipo: pub.institucion?.denominacion || 'Institución',
+            municipio: pub.institucion?.municipio || pub.lugar || undefined,
+            route: `/instituciones/publicacion/${pub.id}`,
+          });
+        }
 
       if (profR.status === 'fulfilled') {
         const profs = profR.value.profesionales || profR.value.data || [];
@@ -292,12 +342,15 @@ export default function Buscador() {
 
   // Grouper logic for UI display
   const grouped = {
-    intents:     suggestions.filter(r => r.tipo === 'Módulo' || r.tipo === 'Categoría').slice(0, 3),
-    institucion: suggestions.filter(r => r.tipo === 'institucion').slice(0, 5),
-    evento:      suggestions.filter(r => r.tipo === 'evento').slice(0, 5),
-    comercio:    suggestions.filter(r => r.tipo === 'comercio').slice(0, 5),
-    profesional: suggestions.filter(r => r.tipo === 'profesional').slice(0, 5),
-    municipio:   suggestions.filter(r => r.tipo === 'municipio').slice(0, 5),
+    intents:        suggestions.filter(r => r.tipo === 'Módulo' || r.tipo === 'Categoría').slice(0, 3),
+    institucion:    suggestions.filter(r => r.tipo === 'institucion').slice(0, 5),
+    actividad_inst: suggestions.filter(r => r.tipo === 'actividad_inst').slice(0, 5),
+    novedad_inst:   suggestions.filter(r => r.tipo === 'novedad_inst').slice(0, 5),
+    servicio_inst:  suggestions.filter(r => r.tipo === 'servicio_inst').slice(0, 5),
+    evento:         suggestions.filter(r => r.tipo === 'evento').slice(0, 5),
+    comercio:       suggestions.filter(r => r.tipo === 'comercio').slice(0, 5),
+    profesional:    suggestions.filter(r => r.tipo === 'profesional').slice(0, 5),
+    municipio:      suggestions.filter(r => r.tipo === 'municipio').slice(0, 5),
   };
   
   const total = Object.values(grouped).reduce((a, b) => a + b.length, 0);

@@ -12,6 +12,7 @@ from core.database import supabase
 from core.security import get_current_admin
 from core.validators import slugify
 from services.audit_service import registrar_auditoria
+from services.institucion_contenido_service import proyectar_actividades_instituciones_para_agenda
 from services.media_service import procesar_imagen_evento
 from services.push_service import enviar_notificacion_push_inapp
 from schemas.eventos import (
@@ -35,17 +36,24 @@ def get_combined_eventos(
     municipio: Optional[str] = None,
     tipo: Optional[str] = None,
     fecha_desde: Optional[str] = None,
+    incluir_instituciones: bool = True,
 ):
     """
-    Consulta la lista de eventos desde la tabla unificada eventos_sociales.
+    Consulta la lista de eventos desde la tabla eventos_sociales y proyecta en lectura
+    las actividades institucionales publicadas con fecha válida (sin duplicar registros).
     """
     try:
         resolved_municipio_id = municipio_id
+        resolved_municipio_nombre = municipio
         if not resolved_municipio_id and municipio:
             # Intentar resolver el UUID real del municipio por nombre
             mun_res = supabase.table("municipios").select("id").ilike("nombre", municipio).execute()
             if mun_res.data:
                 resolved_municipio_id = mun_res.data[0]["id"]
+        elif resolved_municipio_id and not resolved_municipio_nombre:
+            mun_name_res = supabase.table("municipios").select("nombre").eq("id", resolved_municipio_id).execute()
+            if mun_name_res.data:
+                resolved_municipio_nombre = mun_name_res.data[0].get("nombre")
 
         query = supabase.table("eventos_sociales").select("*").eq("estado", "publicado")
         
@@ -63,8 +71,9 @@ def get_combined_eventos(
         res = query.order("fecha", desc=False).execute()
         eventos = res.data or []
 
-        # Normalizar fallback_ig
+        # Normalizar fallback_ig y marcar origen explícito
         for ev in eventos:
+            ev["origen"] = "sociedad_rural"
             ev_fuente = ev.get("fuente", "sociedad_rural")
             fallback_ig = (
                 "https://www.instagram.com/sociedadruralnc?igsh=MTMwcWNzbHh6aHdyMg%3D%3D"
@@ -75,6 +84,28 @@ def get_combined_eventos(
                 ev["link_instagram"] = ev["metadata"].get("permalink") or fallback_ig
             elif not ev.get("link_instagram"):
                 ev["link_instagram"] = fallback_ig
+
+        # Proyección en lectura de actividades institucionales con fecha válida
+        tipo_incluye_institucion = (
+            not tipo
+            or "actividad" in tipo.lower()
+            or "instituc" in tipo.lower()
+        )
+        if incluir_instituciones and tipo_incluye_institucion:
+            try:
+                actividades_inst = proyectar_actividades_instituciones_para_agenda(
+                    municipio=resolved_municipio_nombre,
+                    fecha_desde=fecha_desde,
+                )
+                eventos.extend(actividades_inst)
+                eventos.sort(
+                    key=lambda item: (
+                        str(item.get("fecha_evento") or item.get("fecha") or "9999-12-31")[:10],
+                        str(item.get("hora") or item.get("horario") or ""),
+                    )
+                )
+            except Exception as inst_err:
+                logger.warning(f"No se pudieron proyectar actividades institucionales en /api/eventos: {inst_err}")
 
         return {"eventos": eventos}
     except Exception as e:

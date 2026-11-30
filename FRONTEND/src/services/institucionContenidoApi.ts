@@ -148,6 +148,37 @@ export async function deleteMiPublicacion(token: string, pubId: string) {
     return parseResponse<{ status: string; message: string }>(resp);
 }
 
+export async function fetchDirectorioInstituciones(filters?: {
+    municipio?: string;
+    tipo_institucion?: string;
+}) {
+    const params = new URLSearchParams();
+    if (filters?.municipio) params.set('municipio', filters.municipio);
+    if (filters?.tipo_institucion) params.set('tipo_institucion', filters.tipo_institucion);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const resp = await fetch(`${API}/api/instituciones${qs}`);
+    return parseResponse<{ instituciones: InstitucionPerfilCompleto[] }>(resp);
+}
+
+export async function fetchPublicacionesPublicasInstituciones(filters?: {
+    tipo?: TipoPublicacion;
+    municipio?: string;
+    limit?: number;
+}) {
+    const params = new URLSearchParams();
+    if (filters?.tipo) params.set('tipo', filters.tipo);
+    if (filters?.municipio) params.set('municipio', filters.municipio);
+    if (filters?.limit) params.set('limit', String(filters.limit));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const resp = await fetch(`${API}/api/instituciones/publicaciones${qs}`);
+    return parseResponse<{ publicaciones: PublicacionInstitucion[] }>(resp);
+}
+
+export async function fetchPublicacionPublicaDetalle(pubId: string) {
+    const resp = await fetch(`${API}/api/instituciones/publicaciones/${pubId}`);
+    return parseResponse<{ publicacion: PublicacionInstitucion }>(resp);
+}
+
 export async function fetchInstitucionPerfilPublico(institucionId: string) {
     const resp = await fetch(`${API}/api/instituciones/${institucionId}/perfil`);
     return parseResponse<{

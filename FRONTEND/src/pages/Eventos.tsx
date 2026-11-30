@@ -4,23 +4,61 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Evento } from '../components/admin/GestionEventos';
 import { useAuth } from '../context/AuthContext';
 import paisaje from '../assets/paisaje.png';
-import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion } from 'framer-motion';
 import { usePlatform } from '../hooks/usePlatform';
+import { PublicacionInstitucion } from '../types/institucionContenido';
+import { fetchPublicacionesPublicasInstituciones } from '../services/institucionContenidoApi';
+
+type AgendaEvento = Evento & {
+  origen?: 'sociedad_rural' | 'institucion';
+  fuente?: string;
+  publicacion_id?: string;
+  fecha_evento?: string | null;
+  horario?: string | null;
+  municipio?: string | null;
+  imagenes?: string[];
+  info_adicional?: string | null;
+  institucion?: {
+    id: string;
+    denominacion: string;
+    tipo_institucion?: string | null;
+    municipio?: string | null;
+    logo_url?: string | null;
+  };
+};
+
+type AgendaTab = 'upcoming' | 'novedades' | 'past';
+type OrigenFiltro = 'todos' | 'sociedad_rural' | 'institucion';
 
 const STORAGE_KEY = 'eventos_filtro_municipio';
-let cachedEventos: Evento[] | null = null;
-let cachedTab: 'upcoming' | 'past' = 'upcoming';
+let cachedEventos: AgendaEvento[] | null = null;
+let cachedNovedades: PublicacionInstitucion[] | null = null;
+let cachedTab: AgendaTab = 'upcoming';
+
+function parseEventoFecha(ev: AgendaEvento): Date | null {
+  const fechaStr = ev.fecha_evento || ev.fecha;
+  if (!fechaStr) return null;
+  const isoDay = String(fechaStr).slice(0, 10);
+  const rawHora = (ev.hora || ev.horario || '').trim();
+  const timeMatch = rawHora.match(/^(\d{1,2}):(\d{2})/);
+  const hhmm = timeMatch ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:00` : '23:59:59';
+  const parsed = new Date(`${isoDay}T${hhmm}`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
 
 export default function Eventos() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const [eventos, setEventos] = useState<Evento[]>(cachedEventos || []);
+  const [eventos, setEventos] = useState<AgendaEvento[]>(cachedEventos || []);
+  const [novedades, setNovedades] = useState<PublicacionInstitucion[]>(cachedNovedades || []);
   const [loading, setLoading] = useState(!cachedEventos);
+  const [loadingNovedades, setLoadingNovedades] = useState(false);
   const [error, setError] = useState('');
+  const [errorNovedades, setErrorNovedades] = useState('');
   const [isAutoRetrying, setIsAutoRetrying] = useState(false);
-  const [tab, setTab] = useState<'upcoming' | 'past'>(cachedTab);
+  const [tab, setTab] = useState<AgendaTab>(cachedTab);
+  const [filtroOrigen, setFiltroOrigen] = useState<OrigenFiltro>('todos');
   const [filtroMunicipio, setFiltroMunicipio] = useState<string | null>(
     () => localStorage.getItem(STORAGE_KEY) || null
   );
@@ -67,6 +105,11 @@ export default function Eventos() {
       setFiltroMes(parseInt(params.get('mes')!, 10));
     } else {
       setFiltroMes(null);
+    }
+    const tabParam = params.get('tab');
+    if (tabParam === 'novedades' || tabParam === 'upcoming' || tabParam === 'past') {
+      setTab(tabParam);
+      cachedTab = tabParam;
     }
   }, [location.search]);
 
@@ -140,6 +183,34 @@ export default function Eventos() {
     fetchEventos();
   }, [filtroMunicipio, fetchTrigger]);
 
+  useEffect(() => {
+    let active = true;
+    const loadNovedades = async () => {
+      setLoadingNovedades(true);
+      setErrorNovedades('');
+      try {
+        const res = await fetchPublicacionesPublicasInstituciones({
+          tipo: 'novedad',
+          municipio: filtroMunicipio || undefined,
+          limit: 100,
+        });
+        if (!active) return;
+        const list = res.publicaciones || [];
+        setNovedades(list);
+        cachedNovedades = list;
+      } catch (err: any) {
+        if (!active) return;
+        setErrorNovedades(err?.message || 'No se pudieron cargar las novedades institucionales.');
+      } finally {
+        if (active) setLoadingNovedades(false);
+      }
+    };
+    loadNovedades();
+    return () => {
+      active = false;
+    };
+  }, [filtroMunicipio, fetchTrigger]);
+
   const handleRetry = () => {
     autoRetried.current = true;
     setError('');
@@ -168,27 +239,34 @@ export default function Eventos() {
   const now = new Date();
 
   const displayedEvents = eventos.filter(ev => {
-    const fechaStr = (ev as any).fecha_evento || ev.fecha;
-    if (!fechaStr) return tab === 'upcoming';
-    const horaStr = ev.hora || '12:00:00';
-    const dateObj = new Date(fechaStr + 'T' + horaStr);
-    
+    if (filtroOrigen !== 'todos') {
+      const evOrigen = ev.origen === 'institucion' || ev.fuente === 'institucion' ? 'institucion' : 'sociedad_rural';
+      if (evOrigen !== filtroOrigen) return false;
+    }
+
+    const dateObj = parseEventoFecha(ev);
+    if (!dateObj) return tab === 'upcoming';
+
     if (filtroMes !== null) {
       if (dateObj.getMonth() + 1 !== filtroMes) return false;
     }
-    
+
     return tab === 'upcoming' ? dateObj >= now : dateObj < now;
   });
 
-  const getImage = (ev: Evento) => {
+  const getImage = (ev: AgendaEvento) => {
     if (ev.imagen_url) return ev.imagen_url;
+    if (ev.origen === 'institucion' || ev.fuente === 'institucion') {
+      return 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?q=80&w=800&auto=format&fit=crop';
+    }
     if (ev.tipo === 'Social') return 'https://images.unsplash.com/photo-1472653431158-6364773b2a56?q=80&w=800&auto=format&fit=crop';
     if (ev.tipo === 'Remate') return 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?q=80&w=800&auto=format&fit=crop';
     if (ev.tipo === 'Festival' || ev.tipo === 'Exposición') return 'https://images.unsplash.com/photo-1560493676-04071c5f467b?q=80&w=800&auto=format&fit=crop';
     return 'https://images.unsplash.com/photo-1505373877841-8d25f7d46678?q=80&w=800&auto=format&fit=crop';
   };
 
-  const getBadgeClass = (tipo: string) => {
+  const getBadgeClass = (tipo: string, esInstitucion = false) => {
+    if (esInstitucion) return 'bg-[#1f3b2c]';
     if (tipo === 'Social') return 'bg-gradient-to-r from-purple-600 to-pink-600';
     if (tipo === 'Remate') return 'bg-amber-700';
     return 'bg-emerald-700';
@@ -212,9 +290,22 @@ export default function Eventos() {
           <Link to="/home" className="text-stone-800 dark:text-stone-100 flex size-10 items-center justify-center rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors">
             <span className="material-symbols-outlined">arrow_back</span>
           </Link>
-          <h1 className="text-stone-800 dark:text-stone-100 text-lg font-bold leading-tight tracking-tight flex-1 text-center font-display uppercase italic">Agenda Rural</h1>
-          <div className="flex w-10 items-center justify-end">
+          <div className="flex-1 text-center">
+            <h1 className="text-stone-800 dark:text-stone-100 text-lg font-bold leading-tight tracking-tight font-display uppercase italic">
+              Agenda y Novedades
+            </h1>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+              Sociedad Rural e Instituciones
+            </p>
           </div>
+          <Link
+            to="/instituciones"
+            title="Directorio de Instituciones"
+            aria-label="Directorio de Instituciones"
+            className="text-emerald-800 dark:text-emerald-400 flex size-10 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[20px]">account_balance</span>
+          </Link>
         </header>
 
         <div className="px-4 py-4 space-y-3">
@@ -302,16 +393,211 @@ export default function Eventos() {
               Próximos
             </button>
             <button
+              onClick={() => { setTab('novedades'); cachedTab = 'novedades'; }}
+              className={`flex-1 flex items-center justify-center gap-1 h-full rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${tab === 'novedades' ? 'bg-white dark:bg-stone-700 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'text-stone-400'}`}
+            >
+              Novedades
+              {novedades.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[9px] bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300">
+                  {novedades.length}
+                </span>
+              )}
+            </button>
+            <button
               onClick={() => { setTab('past'); cachedTab = 'past'; }}
               className={`flex-1 flex items-center justify-center h-full rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${tab === 'past' ? 'bg-white dark:bg-stone-700 text-emerald-700 dark:text-emerald-400 shadow-sm' : 'text-stone-400'}`}
             >
               Anteriores
             </button>
           </div>
+
+          {tab !== 'novedades' && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+              {([
+                { id: 'todos' as OrigenFiltro, label: 'Todos' },
+                { id: 'sociedad_rural' as OrigenFiltro, label: 'Sociedad Rural' },
+                { id: 'institucion' as OrigenFiltro, label: 'Instituciones' },
+              ]).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFiltroOrigen(opt.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                    filtroOrigen === opt.id
+                      ? 'bg-[#1f3b2c] text-white shadow-sm'
+                      : 'bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-200 dark:border-stone-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <main className="flex-1 px-4 space-y-5 pb-24">
-          {loading || isAutoRetrying ? (
+          {tab === 'novedades' ? (
+            loadingNovedades ? (
+              <div className="flex flex-col items-center justify-center py-20 gap-4 text-stone-400">
+                <span className="material-symbols-outlined text-4xl animate-spin text-emerald-600">autorenew</span>
+                <p className="font-bold text-xs uppercase tracking-widest">Cargando novedades...</p>
+              </div>
+            ) : errorNovedades ? (
+              <div className="flex flex-col items-center justify-center py-20 gap-4 text-center px-6">
+                <span className="material-symbols-outlined text-4xl text-amber-500">wifi_off</span>
+                <p className="text-sm font-bold text-stone-700 dark:text-stone-300">{errorNovedades}</p>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-700 text-white text-xs font-bold uppercase tracking-widest"
+                >
+                  Reintentar
+                </button>
+              </div>
+            ) : novedades.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 gap-4 text-center px-6">
+                <div className="size-16 rounded-2xl bg-stone-100 dark:bg-stone-800 border border-stone-200/50 dark:border-stone-700/50 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-3xl text-stone-400">campaign</span>
+                </div>
+                <div className="space-y-1.5">
+                  <p className="font-bold text-sm text-stone-700 dark:text-stone-300">
+                    {filtroMunicipio
+                      ? `No hay novedades institucionales para ${filtroMunicipio}`
+                      : 'Todavía no hay novedades institucionales publicadas'}
+                  </p>
+                  <p className="text-xs text-stone-400 dark:text-stone-500">
+                    Los comunicados, convocatorias y anuncios de las instituciones adheridas aparecerán aquí.
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2 mt-2">
+                  {filtroMunicipio && (
+                    <button
+                      type="button"
+                      onClick={handleClearFilter}
+                      className="px-4 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 text-xs font-bold"
+                    >
+                      Ver todas las localidades
+                    </button>
+                  )}
+                  <Link
+                    to="/instituciones"
+                    className="px-4 py-2 rounded-xl bg-[#1f3b2c] text-white text-xs font-bold"
+                  >
+                    Explorar Instituciones
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <div className={isNative ? 'flex flex-col space-y-5' : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-w-7xl mx-auto w-full'}>
+                {novedades.map((pub) => {
+                  const cover = pub.imagenes?.[0] || null;
+                  const fechaRef = pub.fecha_evento || (pub.created_at ? pub.created_at.slice(0, 10) : null);
+                  const fechaFormateada = fechaRef
+                    ? new Date(`${fechaRef}T12:00:00`).toLocaleDateString('es-AR', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : null;
+
+                  return (
+                    <article
+                      key={pub.id}
+                      onClick={() => navigate(`/instituciones/publicacion/${pub.id}`)}
+                      className="group relative flex flex-col overflow-hidden rounded-[1.75rem] bg-white dark:bg-stone-800 shadow-sm border border-stone-200/80 dark:border-stone-700/70 hover:shadow-md cursor-pointer active:scale-[0.99] transition-all"
+                    >
+                      {cover && (
+                        <div className="relative w-full aspect-[16/9] bg-stone-200 dark:bg-stone-900 overflow-hidden">
+                          <img
+                            src={cover}
+                            alt={pub.titulo}
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-stone-900/50 to-transparent" />
+                          <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[#1f3b2c] text-white text-[9px] font-black uppercase tracking-widest flex items-center gap-1 shadow">
+                            <span className="material-symbols-outlined text-[12px]">campaign</span>
+                            Novedad Institucional
+                          </span>
+                          {pub.imagenes.length > 1 && (
+                            <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-[10px] font-bold backdrop-blur-sm">
+                              +{pub.imagenes.length - 1} fotos
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="p-4 flex flex-col gap-3 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          {!cover && (
+                            <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1">
+                              <span className="material-symbols-outlined text-[13px]">campaign</span>
+                              Novedad
+                            </span>
+                          )}
+                          {fechaFormateada && (
+                            <span className="text-[11px] font-bold text-stone-400 dark:text-stone-400 ml-auto">
+                              {fechaFormateada}
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <h3 className="text-base font-extrabold text-stone-800 dark:text-stone-100 leading-snug">
+                            {pub.titulo}
+                          </h3>
+                          <p className="text-xs text-stone-600 dark:text-stone-300 mt-1.5 line-clamp-3 leading-relaxed">
+                            {pub.descripcion}
+                          </p>
+                        </div>
+
+                        {pub.institucion && (
+                          <div className="mt-auto pt-3 border-t border-stone-100 dark:border-stone-700/70 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/instituciones/${pub.institucion!.id}`);
+                              }}
+                              className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-80 transition-opacity"
+                            >
+                              <div className="size-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/50 overflow-hidden flex items-center justify-center shrink-0">
+                                {pub.institucion.logo_url ? (
+                                  <img
+                                    src={pub.institucion.logo_url}
+                                    alt={pub.institucion.denominacion}
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="material-symbols-outlined text-base text-[#1f3b2c] dark:text-emerald-400">
+                                    account_balance
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-extrabold text-stone-800 dark:text-stone-100 truncate">
+                                  {pub.institucion.denominacion}
+                                </p>
+                                {pub.institucion.municipio && (
+                                  <p className="text-[10px] font-semibold text-stone-400 truncate">
+                                    {pub.institucion.municipio}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+                            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                              Leer más →
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : loading || isAutoRetrying ? (
             <div className="flex flex-col items-center justify-center py-20 gap-4 text-stone-400">
               <span className="material-symbols-outlined text-4xl animate-spin text-emerald-600">autorenew</span>
               <p className="font-bold text-xs uppercase tracking-widest">
@@ -399,18 +685,21 @@ export default function Eventos() {
           ) : (
             <div className={isNative ? 'flex flex-col space-y-5' : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 max-w-7xl mx-auto w-full'}>
               {displayedEvents.map(ev => {
-                // Null-safe: soporte tanto para eventos (fecha) como eventos_sociales (fecha_evento)
-                const fechaStr = (ev as any).fecha_evento || ev.fecha || ((ev as any).metadata?.timestamp ? (ev as any).metadata.timestamp.split('T')[0] : null);
-                const dateObj = fechaStr ? new Date(fechaStr + 'T12:00:00') : null;
+                const esInstitucion = ev.origen === 'institucion' || ev.fuente === 'institucion';
+                // Null-safe: soporte para eventos_sociales (fecha) y actividades institucionales (fecha_evento)
+                const fechaStr = ev.fecha_evento || ev.fecha || ((ev as any).metadata?.timestamp ? (ev as any).metadata.timestamp.split('T')[0] : null);
+                const dateObj = fechaStr ? new Date(fechaStr.slice(0, 10) + 'T12:00:00') : null;
                 const month = dateObj ? dateObj.toLocaleDateString('es-AR', { month: 'short' }) : null;
                 const day = dateObj ? dateObj.toLocaleDateString('es-AR', { day: '2-digit' }) : null;
                 const esSocial = ev.tipo === 'Social';
-                const horaDisplay = ev.hora ? ev.hora.slice(0, 5) : null;
+                const rawHora = ev.hora || ev.horario || '';
+                const horaDisplay = rawHora ? rawHora.slice(0, 5) : null;
                 const lugarDisplay = ev.lugar && ev.lugar !== 'A definir' ? ev.lugar : null;
+                const fotosCount = Array.isArray(ev.imagenes) ? ev.imagenes.length : 0;
 
                 return (
                   <div
-                    key={ev.id}
+                    key={`${ev.origen || 'sr'}-${ev.id}`}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -419,7 +708,9 @@ export default function Eventos() {
 
                       navigatingRef.current = true;
 
-                      if (ev.slug) {
+                      if (esInstitucion) {
+                        navigate(`/instituciones/publicacion/${ev.publicacion_id || ev.id}`, { replace: false });
+                      } else if (ev.slug) {
                         navigate(`/eventos/${ev.slug}`, { replace: false });
                       } else {
                         const link = ev.link_instagram || ev.link_facebook || ev.link_externo;
@@ -432,7 +723,11 @@ export default function Eventos() {
                         navigatingRef.current = false;
                       }, 700);
                     }}
-                    className="group relative flex flex-col overflow-hidden rounded-[2rem] bg-[#f4eedd] dark:bg-stone-800 shadow-sm border border-[#e5dfce] dark:border-stone-700/50 hover:shadow-md cursor-pointer active:scale-[0.98] transition-all"
+                    className={`group relative flex flex-col overflow-hidden rounded-[2rem] shadow-sm hover:shadow-md cursor-pointer active:scale-[0.98] transition-all ${
+                      esInstitucion
+                        ? 'bg-white dark:bg-stone-800 border-2 border-emerald-700/25 dark:border-emerald-700/40'
+                        : 'bg-[#f4eedd] dark:bg-stone-800 border border-[#e5dfce] dark:border-stone-700/50'
+                    }`}
                   >
 
                     {/* Imagen del evento */}
@@ -440,6 +735,7 @@ export default function Eventos() {
                       <img
                         src={getImage(ev)}
                         alt={ev.titulo}
+                        loading="lazy"
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           e.currentTarget.src = 'https://images.unsplash.com/photo-1472653431158-6364773b2a56?q=80&w=800&auto=format&fit=crop';
@@ -449,11 +745,18 @@ export default function Eventos() {
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-stone-900/60 to-transparent"></div>
 
-                      {/* Badge tipo — diferenciado para Social (Instagram/FB) */}
-                      <div className={`absolute top-4 left-4 text-white text-[9px] font-black px-3 py-1.5 rounded-full uppercase tracking-[0.2em] shadow-lg flex items-center gap-1.5 ${getBadgeClass(ev.tipo)}`}>
+                      {/* Badge tipo — diferenciado para Institución vs Sociedad Rural / Social */}
+                      <div className={`absolute top-4 left-4 text-white text-[9px] font-black px-3 py-1.5 rounded-full uppercase tracking-[0.16em] shadow-lg flex items-center gap-1.5 ${getBadgeClass(ev.tipo, esInstitucion)}`}>
+                        {esInstitucion && <span className="material-symbols-outlined text-[12px]">account_balance</span>}
                         {esSocial && <span style={{ fontSize: '10px' }}>📱</span>}
-                        {ev.tipo}
+                        {esInstitucion ? 'Institución' : ev.tipo}
                       </div>
+
+                      {esInstitucion && fotosCount > 1 && (
+                        <div className="absolute bottom-3 left-4 bg-black/60 text-white text-[10px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
+                          {fotosCount} fotos
+                        </div>
+                      )}
 
                       {/* Badge fecha — null-safe */}
                       {dateObj ? (
@@ -480,6 +783,48 @@ export default function Eventos() {
                     {/* Contenido */}
                     <div className="flex flex-col p-5 gap-3 relative z-10">
                       <div>
+                        {/* Identificación de la institución organizadora */}
+                        {esInstitucion && ev.institucion && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/instituciones/${ev.institucion!.id}`);
+                            }}
+                            className="mb-3 w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/50 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40 transition-colors text-left"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="size-7 rounded-lg bg-white dark:bg-stone-800 border border-emerald-200/70 overflow-hidden flex items-center justify-center shrink-0">
+                                {ev.institucion.logo_url ? (
+                                  <img
+                                    src={ev.institucion.logo_url}
+                                    alt={ev.institucion.denominacion}
+                                    loading="lazy"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="material-symbols-outlined text-sm text-[#1f3b2c] dark:text-emerald-400">
+                                    account_balance
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-extrabold text-[#1f3b2c] dark:text-emerald-300 truncate">
+                                  {ev.institucion.denominacion}
+                                </p>
+                                {ev.institucion.municipio && (
+                                  <p className="text-[10px] font-semibold text-emerald-700/80 dark:text-emerald-400/80 truncate">
+                                    {ev.institucion.municipio}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:text-emerald-300 shrink-0">
+                              Ver perfil →
+                            </span>
+                          </button>
+                        )}
+
                         <h3 className="text-stone-800 dark:text-stone-100 text-lg font-bold leading-tight font-display italic pr-4 uppercase tracking-tighter">
                           {ev.titulo}
                         </h3>

@@ -22,10 +22,12 @@ from services.institucion_contenido_service import (
     admin_moderar_publicacion,
     crear_publicacion_institucion,
     eliminar_publicacion_institucion,
+    listar_feed_publico_instituciones,
     listar_publicaciones_propias,
     listar_publicaciones_publicas_institucion,
     obtener_perfil_completo_propio,
     obtener_perfil_publico_institucion,
+    obtener_publicacion_publica_institucion,
 )
 from services.institucion_media_service import (
     eliminar_imagenes_storage,
@@ -176,7 +178,34 @@ def delete_mi_publicacion(
     )
 
 
-# ─── PERFIL PÚBLICO INSTITUCIONAL PARA SOCIOS ────────────────────────────────
+# ─── FEED PÚBLICO Y PERFIL INSTITUCIONAL PARA SOCIOS ─────────────────────────
+
+@router.get("/api/instituciones/publicaciones")
+@limiter.limit("60/minute")
+def get_feed_publicaciones_instituciones(
+    request: Request,
+    tipo: Optional[str] = None,
+    municipio: Optional[str] = None,
+    limit: int = 100,
+):
+    """
+    Retorna el feed público de actividades, servicios o novedades publicadas
+    por instituciones aprobadas y activas (sin borradores ni ocultos).
+    """
+    publicaciones = listar_feed_publico_instituciones(
+        tipo=tipo,
+        municipio=municipio,
+        limit=limit,
+    )
+    return {"publicaciones": publicaciones}
+
+
+@router.get("/api/instituciones/publicaciones/{pub_id}")
+@limiter.limit("60/minute")
+def get_publicacion_publica_detalle(pub_id: str, request: Request):
+    """Retorna el detalle público de una publicación institucional específica por ID."""
+    return obtener_publicacion_publica_institucion(pub_id)
+
 
 @router.get("/api/instituciones/{institucion_id}/perfil")
 @limiter.limit("60/minute")

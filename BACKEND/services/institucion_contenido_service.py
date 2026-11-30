@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import BackgroundTasks, HTTPException, Request
@@ -457,11 +457,107 @@ def obtener_perfil_publico_institucion(institucion_id: str) -> Dict[str, Any]:
     }
 
 
+def _es_fecha_iso_valida(val: Any) -> Optional[str]:
+    """Valida que el valor represente una fecha ISO YYYY-MM-DD válida."""
+    if not val:
+        return None
+    raw = str(val).strip()[:10]
+    try:
+        parsed = date.fromisoformat(raw)
+        return parsed.isoformat()
+    except ValueError:
+        return None
+
+
+def _normalizar_texto_filtro(val: Optional[str]) -> str:
+    if not val:
+        return ""
+    import unicodedata
+
+    nfkd = unicodedata.normalize("NFKD", str(val).strip().lower())
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def _obtener_mapa_instituciones_activas() -> Dict[str, Dict[str, Any]]:
+    """
+    Retorna un diccionario {id: datos_publicos} únicamente con instituciones
+    cuyo perfil esté APROBADO y cuyo registro institucional esté ACTIVO.
+    """
+    prof_res = (
+        supabase.table("profiles")
+        .select("id")
+        .eq("rol", "INSTITUCION")
+        .eq("estado", "APROBADO")
+        .execute()
+    )
+    aprobados_ids = [p["id"] for p in (prof_res.data or []) if p.get("id")]
+    if not aprobados_ids:
+        return {}
+
+    inst_res = (
+        supabase.table("instituciones")
+        .select(
+            "id, denominacion, tipo_institucion, domicilio_fisico, municipio, "
+            "provincia, telefono, whatsapp, email, logo_url, imagen_portada_url, "
+            "sitio_web, instagram_url, facebook_url, ubicacion_maps"
+        )
+        .in_("id", aprobados_ids)
+        .eq("estado", "ACTIVO")
+        .execute()
+    )
+    return {inst["id"]: inst for inst in (inst_res.data or []) if inst.get("id")}
+
+
+def _resumen_publico_institucion(inst: Dict[str, Any]) -> Dict[str, Any]:
+    """Expone únicamente campos públicos seguros de la institución."""
+    return {
+        "id": inst.get("id"),
+        "denominacion": inst.get("denominacion") or "Institución Adherida",
+        "tipo_institucion": inst.get("tipo_institucion"),
+        "municipio": inst.get("municipio"),
+        "provincia": inst.get("provincia") or "Corrientes",
+        "domicilio_fisico": inst.get("domicilio_fisico"),
+        "logo_url": inst.get("logo_url"),
+        "imagen_portada_url": inst.get("imagen_portada_url"),
+        "telefono": inst.get("telefono"),
+        "whatsapp": inst.get("whatsapp"),
+        "instagram_url": inst.get("instagram_url"),
+        "facebook_url": inst.get("facebook_url"),
+        "sitio_web": inst.get("sitio_web"),
+        "ubicacion_maps": inst.get("ubicacion_maps"),
+    }
+
+
+def _sanitizar_publicacion_publica(pub: Dict[str, Any], inst: Dict[str, Any]) -> Dict[str, Any]:
+    """Retorna únicamente los campos públicos de una publicación (sin metadatos de moderación/admin)."""
+    return {
+        "id": pub.get("id"),
+        "institucion_id": pub.get("institucion_id"),
+        "tipo": pub.get("tipo"),
+        "titulo": pub.get("titulo"),
+        "descripcion": pub.get("descripcion"),
+        "fecha_evento": pub.get("fecha_evento"),
+        "horario": pub.get("horario"),
+        "lugar": pub.get("lugar"),
+        "info_adicional": pub.get("info_adicional"),
+        "imagenes": pub.get("imagenes") or [],
+        "estado": "publicado",
+        "created_at": pub.get("created_at"),
+        "updated_at": pub.get("updated_at"),
+        "institucion": _resumen_publico_institucion(inst),
+    }
+
+
 def listar_publicaciones_publicas_institucion(
     institucion_id: str,
     tipo: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     _validar_uuid(institucion_id, "ID de institución")
+    mapa_inst = _obtener_mapa_instituciones_activas()
+    inst = mapa_inst.get(institucion_id)
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institución no encontrada o no habilitada.")
+
     query = (
         supabase.table("institucion_publicaciones")
         .select("*")
@@ -475,7 +571,166 @@ def listar_publicaciones_publicas_institucion(
             raise HTTPException(status_code=400, detail="Tipo inválido.")
         query = query.eq("tipo", tipo_norm)
     res = query.execute()
-    return res.data or []
+    return [_sanitizar_publicacion_publica(p, inst) for p in (res.data or [])]
+
+
+def listar_feed_publico_instituciones(
+    tipo: Optional[str] = None,
+    municipio: Optional[str] = None,
+    solo_con_fecha: bool = False,
+    fecha_desde: Optional[str] = None,
+    limit: int = 100,
+) -> List[Dict[str, Any]]:
+    """
+    Consulta publicaciones públicas (estado='publicado') desde institucion_publicaciones
+    pertenecientes exclusivamente a instituciones aprobadas y activas.
+    Fuente única de verdad: no duplica registros en otras tablas.
+    """
+    mapa_inst = _obtener_mapa_instituciones_activas()
+    if not mapa_inst:
+        return []
+
+    query = (
+        supabase.table("institucion_publicaciones")
+        .select("*")
+        .in_("institucion_id", list(mapa_inst.keys()))
+        .eq("estado", "publicado")
+    )
+    if tipo:
+        tipo_norm = tipo.strip().lower()
+        if tipo_norm not in TIPOS_PUBLICACION_VALIDOS:
+            raise HTTPException(status_code=400, detail="Tipo de publicación inválido.")
+        query = query.eq("tipo", tipo_norm)
+
+    if solo_con_fecha:
+        query = query.order("fecha_evento", desc=False)
+    else:
+        query = query.order("created_at", desc=True)
+
+    safe_limit = max(1, min(int(limit or 100), 200))
+    res = query.limit(safe_limit).execute()
+    raw_pubs = res.data or []
+
+    mun_norm = _normalizar_texto_filtro(municipio)
+    fecha_desde_norm = _es_fecha_iso_valida(fecha_desde) if fecha_desde else None
+
+    resultados: List[Dict[str, Any]] = []
+    for pub in raw_pubs:
+        if pub.get("estado") != "publicado":
+            continue
+        inst = mapa_inst.get(pub.get("institucion_id", ""))
+        if not inst:
+            continue
+
+        fecha_valida = _es_fecha_iso_valida(pub.get("fecha_evento"))
+        if solo_con_fecha and not fecha_valida:
+            continue
+        if fecha_desde_norm and fecha_valida and fecha_valida < fecha_desde_norm:
+            continue
+
+        if mun_norm:
+            inst_mun = _normalizar_texto_filtro(inst.get("municipio"))
+            pub_lugar = _normalizar_texto_filtro(pub.get("lugar"))
+            if mun_norm not in inst_mun and mun_norm not in pub_lugar:
+                continue
+
+        resultados.append(_sanitizar_publicacion_publica(pub, inst))
+
+    if solo_con_fecha:
+        resultados.sort(key=lambda item: (item.get("fecha_evento") or "9999-12-31", item.get("horario") or ""))
+    else:
+        resultados.sort(
+            key=lambda item: item.get("created_at") or item.get("fecha_evento") or "",
+            reverse=True,
+        )
+
+    return resultados
+
+
+def obtener_publicacion_publica_institucion(pub_id: str) -> Dict[str, Any]:
+    """
+    Retorna el detalle público de una publicación institucional (actividad, servicio o novedad).
+    Bloquea borradores, contenido ocultado por moderación o instituciones no habilitadas.
+    """
+    _validar_uuid(pub_id, "ID de publicación")
+
+    pub_res = (
+        supabase.table("institucion_publicaciones")
+        .select("*")
+        .eq("id", pub_id)
+        .execute()
+    )
+    if not pub_res.data:
+        raise HTTPException(status_code=404, detail="Publicación no encontrada.")
+
+    pub = pub_res.data[0]
+    if pub.get("estado") != "publicado":
+        raise HTTPException(status_code=404, detail="Publicación no disponible.")
+
+    mapa_inst = _obtener_mapa_instituciones_activas()
+    inst = mapa_inst.get(pub.get("institucion_id", ""))
+    if not inst:
+        raise HTTPException(status_code=404, detail="Institución no disponible.")
+
+    return {"publicacion": _sanitizar_publicacion_publica(pub, inst)}
+
+
+def proyectar_actividades_instituciones_para_agenda(
+    municipio: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Proyecta en lectura las actividades publicadas con fecha válida desde
+    public.institucion_publicaciones hacia el formato consumido por Agenda Rural.
+    Conserva origen='institucion' y slug=None (no depende de eventos_sociales).
+    """
+    actividades = listar_feed_publico_instituciones(
+        tipo="actividad",
+        municipio=municipio,
+        solo_con_fecha=True,
+        fecha_desde=fecha_desde,
+        limit=150,
+    )
+    proyectadas: List[Dict[str, Any]] = []
+    for pub in actividades:
+        inst = pub.get("institucion") or {}
+        imgs = pub.get("imagenes") or []
+        portada = imgs[0] if imgs else (inst.get("imagen_portada_url") or inst.get("logo_url"))
+        lugar = pub.get("lugar") or inst.get("domicilio_fisico") or inst.get("municipio") or "A definir"
+
+        proyectadas.append({
+            "id": pub["id"],
+            "publicacion_id": pub["id"],
+            "origen": "institucion",
+            "fuente": "institucion",
+            "tipo": "Actividad Institucional",
+            "titulo": pub["titulo"],
+            "descripcion": pub["descripcion"],
+            "fecha": pub["fecha_evento"],
+            "fecha_evento": pub["fecha_evento"],
+            "hora": pub.get("horario") or "",
+            "horario": pub.get("horario") or "",
+            "lugar": lugar,
+            "municipio": inst.get("municipio"),
+            "imagen_url": portada,
+            "imagenes": imgs,
+            "info_adicional": pub.get("info_adicional"),
+            "slug": None,
+            "estado": "publicado",
+            "created_at": pub.get("created_at"),
+            "link_whatsapp": inst.get("whatsapp") or inst.get("telefono"),
+            "link_instagram": inst.get("instagram_url"),
+            "link_facebook": inst.get("facebook_url"),
+            "link_externo": inst.get("sitio_web"),
+            "institucion": {
+                "id": inst.get("id"),
+                "denominacion": inst.get("denominacion"),
+                "tipo_institucion": inst.get("tipo_institucion"),
+                "municipio": inst.get("municipio"),
+                "logo_url": inst.get("logo_url"),
+            },
+        })
+    return proyectadas
 
 
 # ─── MODERACIÓN ADMINISTRATIVA ───────────────────────────────────────────────

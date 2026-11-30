@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import BottomNav from '../components/BottomNav';
 import {
     InstitucionPerfilCompleto,
@@ -10,11 +10,17 @@ import {
 import { fetchInstitucionPerfilPublico } from '../services/institucionContenidoApi';
 import { InstitucionPublicacionCard } from '../components/instituciones/InstitucionPublicacionCard';
 
+const VALID_TABS: TabInstitucion[] = ['informacion', 'actividades', 'servicios', 'novedades', 'contacto'];
+
 export default function InstitucionPublicPerfil() {
     const { id } = useParams<{ id: string }>();
+    const [searchParams] = useSearchParams();
     const navigate = useNavigate();
 
-    const [activeTab, setActiveTab] = useState<TabInstitucion>('informacion');
+    const initialTabParam = searchParams.get('tab') as TabInstitucion | null;
+    const [activeTab, setActiveTab] = useState<TabInstitucion>(
+        initialTabParam && VALID_TABS.includes(initialTabParam) ? initialTabParam : 'informacion'
+    );
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [institucion, setInstitucion] = useState<InstitucionPerfilCompleto | null>(null);

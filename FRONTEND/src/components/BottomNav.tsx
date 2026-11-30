@@ -183,7 +183,10 @@ export default function BottomNav({ scrollContainerRef }: BottomNavProps) {
         <div className="dark:bg-stone-900/90 rounded-[26px]">
           <div className="flex items-center justify-around px-5 pt-3 pb-3">
             {tabs.map((tab) => {
-              const active = path === tab.to;
+              const active =
+                path === tab.to ||
+                (tab.to === '/eventos' &&
+                  (path.startsWith('/eventos/') || path.startsWith('/instituciones/publicacion/')));
               return (
                 <NavItem
                   key={tab.to}

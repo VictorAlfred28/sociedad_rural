@@ -281,3 +281,310 @@ def test_endpoints_moderacion_admin_exigen_get_current_admin():
     for route in admin_routes:
         dep_calls = [d.call for d in route.dependant.dependencies]
         assert get_current_admin in dep_calls
+
+
+# ─── PROYECCIÓN AGENDA RURAL, FEED PÚBLICO Y DETALLE (VISIBILIDAD SOCIOS) ────
+
+
+class _FakeQuery:
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def select(self, *_args, **_kwargs):
+        return self
+
+    def eq(self, col, val):
+        self._rows = [r for r in self._rows if r.get(col) == val]
+        return self
+
+    def in_(self, col, vals):
+        val_set = set(vals)
+        self._rows = [r for r in self._rows if r.get(col) in val_set]
+        return self
+
+    def ilike(self, col, pattern):
+        needle = pattern.replace("%", "").lower()
+        self._rows = [r for r in self._rows if needle in str(r.get(col, "")).lower()]
+        return self
+
+    def gte(self, col, val):
+        self._rows = [r for r in self._rows if str(r.get(col, "")) >= str(val)]
+        return self
+
+    def order(self, col, desc=False):
+        self._rows.sort(key=lambda r: str(r.get(col) or ""), reverse=desc)
+        return self
+
+    def limit(self, n):
+        self._rows = self._rows[:n]
+        return self
+
+    def execute(self):
+        return types.SimpleNamespace(data=list(self._rows))
+
+
+class _FakeSupabaseDB:
+    def __init__(self, tables):
+        self._tables = tables
+        self.writes = []
+
+    def table(self, name):
+        return _FakeQuery(self._tables.get(name, []))
+
+
+def _build_visibility_fixture():
+    inst_ok = str(uuid.uuid4())
+    inst_pendiente = str(uuid.uuid4())
+    inst_inactiva = str(uuid.uuid4())
+
+    pub_act_ok = str(uuid.uuid4())
+    pub_act_sin_fecha = str(uuid.uuid4())
+    pub_act_borrador = str(uuid.uuid4())
+    pub_act_oculta = str(uuid.uuid4())
+    pub_act_pend = str(uuid.uuid4())
+    pub_novedad_ok = str(uuid.uuid4())
+    pub_servicio_ok = str(uuid.uuid4())
+
+    tables = {
+        "profiles": [
+            {"id": inst_ok, "rol": "INSTITUCION", "estado": "APROBADO"},
+            {"id": inst_pendiente, "rol": "INSTITUCION", "estado": "PENDIENTE"},
+            {"id": inst_inactiva, "rol": "INSTITUCION", "estado": "APROBADO"},
+        ],
+        "instituciones": [
+            {
+                "id": inst_ok,
+                "denominacion": "Cooperativa Agrícola del Norte",
+                "tipo_institucion": "Cooperativa",
+                "domicilio_fisico": "Ruta 12 Km 1050",
+                "municipio": "Itatí",
+                "provincia": "Corrientes",
+                "telefono": "3794112233",
+                "whatsapp": "3794112233",
+                "email": "coop@norte.org",
+                "logo_url": "https://cdn.example/logo.webp",
+                "imagen_portada_url": "https://cdn.example/portada.webp",
+                "estado": "ACTIVO",
+            },
+            {
+                "id": inst_pendiente,
+                "denominacion": "Entidad Pendiente",
+                "municipio": "Itatí",
+                "estado": "ACTIVO",
+            },
+            {
+                "id": inst_inactiva,
+                "denominacion": "Entidad Inactiva",
+                "municipio": "Itatí",
+                "estado": "INACTIVO",
+            },
+        ],
+        "institucion_publicaciones": [
+            {
+                "id": pub_act_ok,
+                "institucion_id": inst_ok,
+                "tipo": "actividad",
+                "titulo": "Jornada de Sanidad Bovina",
+                "descripcion": "Capacitación abierta para productores.",
+                "fecha_evento": "2026-12-15",
+                "horario": "09:00",
+                "lugar": "Predio Cooperativa Itatí",
+                "imagenes": ["https://cdn.example/foto1.webp"],
+                "estado": "publicado",
+                "motivo_moderacion": None,
+                "moderado_por": "admin-secret",
+                "created_at": "2026-11-30T10:00:00Z",
+            },
+            {
+                "id": pub_act_sin_fecha,
+                "institucion_id": inst_ok,
+                "tipo": "actividad",
+                "titulo": "Actividad sin fecha definida",
+                "descripcion": "No debe aparecer en Agenda Rural.",
+                "fecha_evento": None,
+                "horario": None,
+                "lugar": "Sede",
+                "imagenes": [],
+                "estado": "publicado",
+                "created_at": "2026-11-29T10:00:00Z",
+            },
+            {
+                "id": pub_act_borrador,
+                "institucion_id": inst_ok,
+                "tipo": "actividad",
+                "titulo": "Borrador privado",
+                "descripcion": "No debe exponerse.",
+                "fecha_evento": "2026-12-20",
+                "imagenes": [],
+                "estado": "borrador",
+                "created_at": "2026-11-28T10:00:00Z",
+            },
+            {
+                "id": pub_act_oculta,
+                "institucion_id": inst_ok,
+                "tipo": "actividad",
+                "titulo": "Actividad ocultada por admin",
+                "descripcion": "Moderada.",
+                "fecha_evento": "2026-12-22",
+                "imagenes": [],
+                "estado": "oculto",
+                "motivo_moderacion": "Contenido fuera de norma",
+                "created_at": "2026-11-27T10:00:00Z",
+            },
+            {
+                "id": pub_act_pend,
+                "institucion_id": inst_pendiente,
+                "tipo": "actividad",
+                "titulo": "Actividad de institución no aprobada",
+                "descripcion": "Debe filtrarse.",
+                "fecha_evento": "2026-12-18",
+                "imagenes": [],
+                "estado": "publicado",
+                "created_at": "2026-11-26T10:00:00Z",
+            },
+            {
+                "id": pub_novedad_ok,
+                "institucion_id": inst_ok,
+                "tipo": "novedad",
+                "titulo": "Convocatoria a Asamblea General",
+                "descripcion": "Se convoca a todos los socios de la región.",
+                "fecha_evento": "2026-12-10",
+                "imagenes": ["https://cdn.example/nov1.webp"],
+                "estado": "publicado",
+                "created_at": "2026-11-30T15:00:00Z",
+            },
+            {
+                "id": pub_servicio_ok,
+                "institucion_id": inst_ok,
+                "tipo": "servicio",
+                "titulo": "Asesoramiento Veterinario Gratuito",
+                "descripcion": "Atención semanal en sede.",
+                "fecha_evento": None,
+                "imagenes": [],
+                "estado": "publicado",
+                "created_at": "2026-11-25T10:00:00Z",
+            },
+        ],
+        "eventos_sociales": [
+            {
+                "id": "ev-sr-1",
+                "titulo": "Gran Remate Anual",
+                "descripcion": "Remate oficial Sociedad Rural.",
+                "lugar": "Predio Ferial Itatí",
+                "fecha": "2026-12-12",
+                "hora": "14:00",
+                "tipo": "Remate",
+                "slug": "gran-remate-anual-abc123",
+                "fuente": "admin",
+                "estado": "publicado",
+            }
+        ],
+        "municipios": [{"id": "mun-1", "nombre": "Itatí"}],
+    }
+    return tables, {
+        "inst_ok": inst_ok,
+        "pub_act_ok": pub_act_ok,
+        "pub_act_sin_fecha": pub_act_sin_fecha,
+        "pub_act_borrador": pub_act_borrador,
+        "pub_act_oculta": pub_act_oculta,
+        "pub_novedad_ok": pub_novedad_ok,
+        "pub_servicio_ok": pub_servicio_ok,
+    }
+
+
+def test_proyeccion_agenda_rural_filtra_fecha_estado_y_institucion_aprobada():
+    _install_stubs()
+    from services import institucion_contenido_service as svc
+
+    tables, ids = _build_visibility_fixture()
+    fake_db = _FakeSupabaseDB(tables)
+
+    with patch.object(svc, "supabase", fake_db):
+        items = svc.proyectar_actividades_instituciones_para_agenda()
+
+    assert len(items) == 1
+    ev = items[0]
+    assert ev["id"] == ids["pub_act_ok"]
+    assert ev["origen"] == "institucion"
+    assert ev["fuente"] == "institucion"
+    assert ev["slug"] is None
+    assert ev["fecha"] == "2026-12-15"
+    assert ev["institucion"]["id"] == ids["inst_ok"]
+    assert ev["institucion"]["denominacion"] == "Cooperativa Agrícola del Norte"
+    assert "moderado_por" not in ev
+
+    # Filtro por localidad (insensible a acentos/mayúsculas)
+    with patch.object(svc, "supabase", fake_db):
+        assert len(svc.proyectar_actividades_instituciones_para_agenda(municipio="itati")) == 1
+        assert len(svc.proyectar_actividades_instituciones_para_agenda(municipio="Goya")) == 0
+
+
+def test_feed_publico_novedades_y_servicios_no_expone_borradores_ni_ocultos():
+    _install_stubs()
+    from services import institucion_contenido_service as svc
+
+    tables, ids = _build_visibility_fixture()
+    fake_db = _FakeSupabaseDB(tables)
+
+    with patch.object(svc, "supabase", fake_db):
+        novedades = svc.listar_feed_publico_instituciones(tipo="novedad")
+        servicios = svc.listar_feed_publico_instituciones(tipo="servicio")
+        todas = svc.listar_feed_publico_instituciones()
+
+    assert [n["id"] for n in novedades] == [ids["pub_novedad_ok"]]
+    assert [s["id"] for s in servicios] == [ids["pub_servicio_ok"]]
+    # Solo las 4 publicaciones 'publicado' de inst_ok (jamás borrador, oculto ni inst_pendiente)
+    ids_todas = {p["id"] for p in todas}
+    assert ids["pub_act_borrador"] not in ids_todas
+    assert ids["pub_act_oculta"] not in ids_todas
+    assert all("moderado_por" not in p and "motivo_moderacion" not in p for p in todas)
+
+
+def test_detalle_publicacion_publica_bloquea_borrador_y_oculto():
+    _install_stubs()
+    from services import institucion_contenido_service as svc
+
+    tables, ids = _build_visibility_fixture()
+    fake_db = _FakeSupabaseDB(tables)
+
+    with patch.object(svc, "supabase", fake_db):
+        res = svc.obtener_publicacion_publica_institucion(ids["pub_act_ok"])
+        assert res["publicacion"]["titulo"] == "Jornada de Sanidad Bovina"
+        assert res["publicacion"]["institucion"]["id"] == ids["inst_ok"]
+        assert "moderado_por" not in res["publicacion"]
+
+        with pytest.raises(HTTPException) as exc_b:
+            svc.obtener_publicacion_publica_institucion(ids["pub_act_borrador"])
+        assert exc_b.value.status_code == 404
+
+        with pytest.raises(HTTPException) as exc_o:
+            svc.obtener_publicacion_publica_institucion(ids["pub_act_oculta"])
+        assert exc_o.value.status_code == 404
+
+
+def test_get_eventos_combina_sociedad_rural_e_instituciones_sin_duplicar():
+    _install_stubs()
+    from routers import eventos as eventos_router
+    from services import institucion_contenido_service as svc
+
+    tables, ids = _build_visibility_fixture()
+    fake_db = _FakeSupabaseDB(tables)
+
+    with patch.object(eventos_router, "supabase", fake_db), \
+         patch.object(svc, "supabase", fake_db):
+        res = eventos_router.get_combined_eventos()
+
+    eventos = res["eventos"]
+    assert len(eventos) == 2
+    # Ordenados por fecha: 2026-12-12 (SR) primero, 2026-12-15 (Institución) después
+    assert eventos[0]["id"] == "ev-sr-1"
+    assert eventos[0]["origen"] == "sociedad_rural"
+    assert eventos[0]["fuente"] == "admin"
+
+    assert eventos[1]["id"] == ids["pub_act_ok"]
+    assert eventos[1]["origen"] == "institucion"
+    assert eventos[1]["fuente"] == "institucion"
+    assert eventos[1]["slug"] is None
+
+    # Confirmar que eventos_sociales no fue modificada (cero duplicación)
+    assert len(tables["eventos_sociales"]) == 1
