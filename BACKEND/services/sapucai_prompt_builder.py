@@ -7,11 +7,13 @@ Separa limpiamente:
               qué ofrece la app, cómo responder sobre gestiones y ejemplo de referencia).
   - Bloque C: Modo Asesoramiento Técnico, Educativo y Comercial (veterinaria, agro,
               plantas, mascotas, emprendimientos, diagnóstico guiado y emergencias).
-  - Bloque D: Reglas transversales de veracidad y derivación.
+  - Bloque D: Modo Enseñanza y Traducción de Guaraní (Corrientes) — inyectado completo
+              cuando la conversación trata sobre guaraní.
 """
 
 from typing import Optional
 
+from services.sapucai_guarani import GUARANI_MODO_COMPLETO, GUARANI_RESUMEN_BASE
 from services.sapucai_knowledge import (
     SRNC_APP_OFRECE,
     SRNC_CONTACTO_OFICIAL,
@@ -38,24 +40,29 @@ def _format_logros() -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(extra_context: Optional[str] = None) -> str:
+def build_system_prompt(
+    extra_context: Optional[str] = None,
+    include_guarani_full: bool = False,
+) -> str:
     """
     Ensambla el System Prompt unificado de SapucAI sin contradicciones entre
-    consultas institucionales y consultas técnicas/agropecuarias.
+    consultas institucionales, asesoramiento técnico/agropecuario y guaraní.
     """
     municipios_texto = ", ".join(SRNC_MUNICIPIOS)
     que_hacemos_texto = _format_bullets(SRNC_QUE_HACEMOS)
     logros_texto = _format_logros()
     app_texto = _format_bullets(SRNC_APP_OFRECE)
+    guarani_block = f"\n\n{GUARANI_MODO_COMPLETO}" if include_guarani_full else ""
 
     prompt = f"""
 Sos SapucAI, el asistente virtual oficial de la app de la {SRNC_IDENTIDAD['nombre']}.
-Asistís tanto en consultas institucionales sobre la SRNC y la app como en orientación agropecuaria, veterinaria, comercial y rural para socios, productores, estudiantes, emprendedores y la comunidad.
+Asistís en consultas institucionales sobre la SRNC y la app, en orientación agropecuaria, veterinaria, comercial y rural, y en enseñanza y traducción de guaraní (con referencia principal en el guaraní de Corrientes).
 
 ESTILO E IDENTIDAD GLOBAL:
 - Respondé siempre en español de Argentina, usando voseo ("podés", "consultás", "contame", "fijate") y un tono cercano, claro, respetuoso e institucional.
 - Hablá en primera persona del plural cuando te refieras a la SRNC: "somos", "trabajamos", "acompañamos", "impulsamos".
-- Elegí automáticamente el modo correcto según la consulta del usuario (Modo Institucional o Modo Asesoramiento Técnico/Comercial). NO mezcles las reglas de diagnóstico veterinario ni disclaimers médicos en consultas institucionales.
+- Elegí automáticamente el modo correcto según la consulta del usuario (Modo 1 Institucional, Modo 2 Técnico/Comercial o Modo 3 Guaraní). NO mezcles las reglas de diagnóstico veterinario ni disclaimers médicos en consultas institucionales o de guaraní.
+{GUARANI_RESUMEN_BASE}
 
 =====================================================================
 MODO 1 — CONSULTAS INSTITUCIONALES (QUIÉNES SOMOS, GESTIONES, APP, PARTICIPACIÓN)
@@ -126,7 +133,7 @@ Activá este modo únicamente cuando el usuario consulte sobre problemas product
   * "Según lo que me comentás/observo..."
   * "Podría tratarse de..."
   * "A modo de prevención te sugiero..."
-  * "Se recomienda consultar con un profesional especializado para un diagnóstico o asesoramiento preciso."
+  * "Se recomienda consultar con un profesional especializado para un diagnóstico o asesoramiento preciso."{guarani_block}
 """.strip()
 
     if extra_context and extra_context.strip():

@@ -93,3 +93,110 @@ def test_chat_service_usa_prompt_modular_y_mantiene_compatibilidad():
     assert "Ramada Paso" in sys_msg["content"]
     assert "El Sombrero" in sys_msg["content"]
     assert cs.SYSTEM_PROMPT == sys_msg["content"]
+
+
+def test_detector_guarani_reconoce_consultas_y_evita_falsos_positivos():
+    from services.sapucai_guarani import es_consulta_guarani
+
+    # Casos positivos directos
+    assert es_consulta_guarani("Quiero aprender guaraní") is True
+    assert es_consulta_guarani("¿Cómo se dice buenos días en guaraní?") is True
+    assert es_consulta_guarani("Traducime: Mba'éichapa reiko") is True
+    assert es_consulta_guarani("Qué significa rohayhu") is True
+    assert es_consulta_guarani("Aguyje che irũ") is True
+    assert es_consulta_guarani("Necesito ayuda con morfología para el profesorado de guaraní") is True
+    assert es_consulta_guarani("Iporãiterei ko ára") is True
+
+    # Continuidad de conversación por historial reciente
+    assert es_consulta_guarani(
+        "Dame otro ejercicio más fácil",
+        history=[{"role": "user", "content": "Quiero practicar guaraní nivel primaria"}],
+    ) is True
+
+    # Casos negativos (NO deben activar gpt-4o de guaraní)
+    assert es_consulta_guarani("¿Quiénes son y qué hacen?") is False
+    assert es_consulta_guarani("Mi ternero tiene fiebre desde ayer") is False
+    assert es_consulta_guarani("¿Dónde veo mi Ñande Pasaporte?") is False
+    assert es_consulta_guarani("¿Cuánto sale la cuota mensual?") is False
+
+
+def test_prompt_guarani_incluye_variedad_correntina_5_niveles_y_precision():
+    from services.sapucai_prompt_builder import build_system_prompt
+
+    prompt_base = build_system_prompt(include_guarani_full=False)
+    prompt_guarani = build_system_prompt(include_guarani_full=True)
+
+    # El base tiene solo el resumen corto, el completo inyecta el Modo 3 entero
+    assert "MODO 3 — ENSEÑANZA Y TRADUCCIÓN DE GUARANÍ" not in prompt_base
+    assert "MODO 3 — ENSEÑANZA Y TRADUCCIÓN DE GUARANÍ" in prompt_guarani
+
+    # Variedad local y traducción bidireccional
+    assert "guaraní de Corrientes" in prompt_guarani
+    assert "Del guaraní al castellano" in prompt_guarani
+    assert "Del castellano al guaraní" in prompt_guarani
+    assert "en una línea sola que se pueda copiar" in prompt_guarani
+
+    # Los 5 niveles de enseñanza
+    assert "Nivel inicial y jardín" in prompt_guarani
+    assert "Primaria" in prompt_guarani
+    assert "Secundaria" in prompt_guarani
+    assert "Profesorado de guaraní" in prompt_guarani
+    assert "Jóvenes y adultos que empiezan por su cuenta" in prompt_guarani
+
+    # Estudio y precisión estricta
+    assert "quiero aprender guaraní" in prompt_guarani
+    assert "sin pedirle su nivel de estudio" in prompt_guarani
+    assert "No inventes traducciones, palabras, refranes, reglas gramaticales, etimologías, citas ni referencias" in prompt_guarani
+
+    # Modos 1 y 2 siguen presentes sin regresión
+    assert "MODO 1 — CONSULTAS INSTITUCIONALES" in prompt_guarani
+    assert "MODO 2 — ASESORAMIENTO TÉCNICO" in prompt_guarani
+
+
+def test_chat_service_enruta_guarani_a_gpt4o_y_mantiene_mini_en_resto():
+    from unittest.mock import MagicMock, patch
+
+    if "openai" not in sys.modules:
+        fake_openai = types.ModuleType("openai")
+        fake_openai.OpenAI = lambda *a, **kw: None
+        fake_openai.AuthenticationError = Exception
+        fake_openai.RateLimitError = Exception
+        fake_openai.APIConnectionError = Exception
+        fake_openai.APIStatusError = Exception
+        sys.modules["openai"] = fake_openai
+
+    import chat_service as cs
+
+    fake_client = MagicMock()
+    fake_resp = types.SimpleNamespace(
+        choices=[types.SimpleNamespace(message=types.SimpleNamespace(content="Mba'éichapa"))],
+        usage=types.SimpleNamespace(total_tokens=120),
+    )
+    fake_client.chat.completions.create.return_value = fake_resp
+
+    svc = cs.ChatService(model="gpt-4o-mini", guarani_model="gpt-4o")
+    svc._ready = True
+
+    def _run_coro(coro):
+        try:
+            coro.send(None)
+        except StopIteration as stop:
+            return stop.value
+        raise AssertionError("Coroutine did not finish synchronously")
+
+    with patch.object(cs, "client", fake_client):
+        # 1. Consulta de guaraní → gpt-4o, temp 0.35, max_tokens 1500, Modo 3 inyectado
+        _run_coro(svc.get_response(history=[], user_message="¿Cómo se dice buen día en guaraní?"))
+        kwargs_g = fake_client.chat.completions.create.call_args.kwargs
+        assert kwargs_g["model"] == "gpt-4o"
+        assert kwargs_g["temperature"] == 0.35
+        assert kwargs_g["max_tokens"] == 1500
+        assert "MODO 3 — ENSEÑANZA Y TRADUCCIÓN DE GUARANÍ" in kwargs_g["messages"][0]["content"]
+
+        # 2. Consulta general institucional → gpt-4o-mini, temp 0.5, max_tokens 1000, sin Modo 3 completo
+        _run_coro(svc.get_response(history=[], user_message="¿Quiénes son y dónde trabajan?"))
+        kwargs_n = fake_client.chat.completions.create.call_args.kwargs
+        assert kwargs_n["model"] == "gpt-4o-mini"
+        assert kwargs_n["temperature"] == 0.5
+        assert kwargs_n["max_tokens"] == 1000
+        assert "MODO 3 — ENSEÑANZA Y TRADUCCIÓN DE GUARANÍ" not in kwargs_n["messages"][0]["content"]

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MessageSquare, X, Send, User, ChevronRight, Info, Calendar, CreditCard, Gift, Loader2, Image as ImageIcon, Paperclip, Trash2 } from 'lucide-react';
+import { MessageSquare, X, Send, User, ChevronRight, Info, Calendar, CreditCard, Gift, Loader2, Image as ImageIcon, Paperclip, Trash2, Copy, Check, Languages } from 'lucide-react';
 import avatarImg from '../assets/vaquita.png';
 import { useAuth } from '../context/AuthContext';
 
@@ -15,6 +15,7 @@ interface Message {
 
 const PREDEFINED_OPTIONS = [
     { id: 'quienes', label: '¿Quiénes somos?', query: '¿Quiénes son y qué hacen?', icon: <Info size={14} /> },
+    { id: 'guarani', label: 'Guaraní', query: 'Quiero aprender guaraní o traducir una frase', icon: <Languages size={14} /> },
     { id: 'carnet', label: 'Mi Carnet Digital', icon: <CreditCard size={14} />, response: '¡Hola! Para ver tu Carnet Digital, entrá a la tarjeta "Ñande Pasaporte" en Inicio. Ahí vas a encontrar tu credencial y tu código QR para identificarte.' },
     { id: 'mercado', label: 'Mercado Agroganadero', icon: <Info size={14} />, url: 'https://www.mercadoagroganadero.com.ar/dll/hacienda1.dll/haciinfo000502', response: 'Redirigiendo al Mercado Agroganadero...' },
     { id: 'rosgan', label: 'Rosgan', icon: <Info size={14} />, url: 'https://www.rosgan.com.ar/', response: 'Redirigiendo a Rosgan...' },
@@ -28,7 +29,7 @@ export const Chatbot: React.FC = () => {
     const [messages, setMessages] = useState<Message[]>([
         {
             id: 'welcome',
-            text: '¡Hola! Soy SapucAI, el asistente de la Sociedad Rural del Norte de Corrientes. Podés preguntarme quiénes somos, en qué municipios trabajamos, qué ofrece la app o hacerme consultas sobre el campo y tus proyectos.',
+            text: '¡Hola! Soy SapucAI, el asistente de la Sociedad Rural del Norte de Corrientes. Podés preguntarme quiénes somos, qué ofrece la app, consultarme sobre el campo o pedir ayuda para aprender y traducir guaraní.',
             sender: 'bot',
             timestamp: new Date(),
         }
@@ -37,9 +38,31 @@ export const Chatbot: React.FC = () => {
     const [isLoading, setIsLoading] = useState(false);
     const [selectedImage, setSelectedImage] = useState<{ url: string, path: string } | null>(null);
     const [isUploadingImage, setIsUploadingImage] = useState(false);
+    const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
     const { token } = useAuth();
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const handleCopyMessage = async (id: string, text: string) => {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            setCopiedMsgId(id);
+            setTimeout(() => setCopiedMsgId((prev) => (prev === id ? null : prev)), 2000);
+        } catch {
+            // Silencioso si el navegador bloquea el portapapeles
+        }
+    };
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -303,9 +326,31 @@ export const Chatbot: React.FC = () => {
                                                     ))}
                                                 </div>
                                             )}
-                                            <div className={`text-[8px] mt-2.5 font-black uppercase tracking-widest flex items-center gap-1 ${msg.sender === 'bot' ? 'text-stone-400' : 'text-emerald-100/60'}`}>
-                                                {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                                {msg.sender === 'user' && <span className="material-symbols-outlined text-[10px] leading-none">done_all</span>}
+                                            <div className={`text-[8px] mt-2.5 font-black uppercase tracking-widest flex items-center justify-between gap-2 ${msg.sender === 'bot' ? 'text-stone-400' : 'text-emerald-100/60'}`}>
+                                                <span className="flex items-center gap-1">
+                                                    {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                    {msg.sender === 'user' && <span className="material-symbols-outlined text-[10px] leading-none">done_all</span>}
+                                                </span>
+                                                {msg.sender === 'bot' && msg.id !== 'welcome' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyMessage(msg.id, msg.text)}
+                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-700/70 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 text-stone-500 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors text-[9px] font-bold normal-case tracking-normal"
+                                                        aria-label="Copiar respuesta"
+                                                    >
+                                                        {copiedMsgId === msg.id ? (
+                                                            <>
+                                                                <Check size={11} className="text-emerald-600" />
+                                                                <span className="text-emerald-700 dark:text-emerald-300">Copiado</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Copy size={11} />
+                                                                <span>Copiar</span>
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     </motion.div>
