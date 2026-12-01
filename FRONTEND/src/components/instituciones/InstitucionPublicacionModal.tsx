@@ -70,6 +70,15 @@ export function InstitucionPublicacionModal({
         }
     }, [isOpen, editing, tipo]);
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => {
+            document.body.style.overflow = prevOverflow;
+        };
+    }, [isOpen]);
+
     if (!isOpen) return null;
 
     const meta = TITULOS_TIPO[tipo];
@@ -91,9 +100,16 @@ export function InstitucionPublicacionModal({
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <div className="bg-white dark:bg-stone-800 w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-stone-700">
-                <div className="flex items-center justify-between mb-4">
+        <div
+            className="fixed inset-0 z-[110] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pt-safe-4"
+            onClick={onClose}
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-stone-800 w-full sm:max-w-lg max-h-[88dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200 dark:border-stone-700"
+            >
+                {/* Header fijo */}
+                <div className="shrink-0 flex items-center justify-between px-5 pt-5 pb-3.5 sm:px-6 border-b border-stone-100 dark:border-stone-700/70">
                     <div>
                         <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
                             Gestión Institucional
@@ -105,25 +121,40 @@ export function InstitucionPublicacionModal({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="w-9 h-9 rounded-full bg-stone-100 dark:bg-stone-700 flex items-center justify-center text-stone-500"
+                        aria-label="Cerrar"
+                        className="w-9 h-9 rounded-full bg-stone-100 dark:bg-stone-700 flex items-center justify-center text-stone-500 hover:bg-stone-200 dark:hover:bg-stone-600 transition-colors"
                     >
                         <span className="material-symbols-outlined">close</span>
                     </button>
                 </div>
 
-                {isOcultoPorAdmin && (
-                    <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs text-amber-800 dark:text-amber-300">
-                        Esta publicación fue ocultada por moderación administrativa. Podés corregir su contenido y guardarla como borrador; solo un administrador podrá volver a publicarla.
-                    </div>
-                )}
-
+                {/* Formulario: cuerpo scrolleable + footer fijo */}
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
                         handleSubmit(isOcultoPorAdmin ? 'borrador' : 'publicado');
                     }}
-                    className="space-y-4"
+                    className="flex-1 min-h-0 flex flex-col overflow-hidden"
                 >
+                    <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 space-y-4">
+                        {isOcultoPorAdmin && (
+                            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs text-amber-800 dark:text-amber-300">
+                                Esta publicación fue ocultada por moderación administrativa. Podés corregir su contenido y guardarla como borrador; solo un administrador podrá volver a publicarla.
+                            </div>
+                        )}
+
+                        <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 text-[11px] text-emerald-900 dark:text-emerald-200 flex items-start gap-2">
+                            <span className="material-symbols-outlined text-[16px] text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5">
+                                info
+                            </span>
+                            <span>
+                                {tipo === 'actividad'
+                                    ? 'Al publicar con fecha, esta actividad también aparecerá automáticamente en Agenda y Novedades (Próximos / Anteriores).'
+                                    : tipo === 'novedad'
+                                    ? 'Al publicar, esta novedad aparecerá en tu perfil público y en la pestaña Novedades de Agenda y Novedades.'
+                                    : 'Al publicar, este servicio aparecerá en la pestaña Servicios de tu perfil institucional y en el Buscador.'}
+                            </span>
+                        </div>
                     <div>
                         <label className="text-xs font-bold text-stone-700 dark:text-stone-300 block mb-1">
                             Título *
@@ -209,39 +240,45 @@ export function InstitucionPublicacionModal({
                         />
                     </div>
 
-                    {/* Galería de hasta 5 imágenes */}
-                    <ImageGalleryUploader
-                        token={token}
-                        carpeta={tipo}
-                        images={imagenes}
-                        onChange={setImagenes}
-                        maxImages={MAX_IMAGES_PER_PUBLICACION}
-                        label="Fotografías e imágenes"
-                    />
+                        {/* Galería de hasta 5 imágenes */}
+                        <ImageGalleryUploader
+                            token={token}
+                            carpeta={tipo}
+                            images={imagenes}
+                            onChange={setImagenes}
+                            maxImages={MAX_IMAGES_PER_PUBLICACION}
+                            label="Fotografías e imágenes"
+                        />
+                    </div>
 
-                    {/* Botones de acción (Borrador vs Publicar) */}
-                    <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                        <button
-                            type="button"
-                            disabled={submitting || !titulo.trim() || !descripcion.trim()}
-                            onClick={() => handleSubmit('borrador')}
-                            className="flex-1 py-3 px-4 rounded-xl bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-800 dark:text-stone-100 font-bold text-sm disabled:opacity-50 transition-colors"
-                        >
-                            Guardar Borrador
-                        </button>
-                        {!isOcultoPorAdmin && (
+                    {/* Footer fijo de acciones (siempre visible y por encima de barras del sistema) */}
+                    <div
+                        className="shrink-0 border-t border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-5 pt-3 sm:px-6"
+                        style={{ paddingBottom: 'max(2.25rem, calc(1.25rem + env(safe-area-inset-bottom, 0px)))' }}
+                    >
+                        <div className={isOcultoPorAdmin ? 'flex' : 'grid grid-cols-2 gap-2.5'}>
                             <button
-                                type="submit"
+                                type="button"
                                 disabled={submitting || !titulo.trim() || !descripcion.trim()}
-                                className="flex-1 py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-md disabled:opacity-50 transition-colors"
+                                onClick={() => handleSubmit('borrador')}
+                                className="w-full py-3 px-3 rounded-xl bg-stone-100 dark:bg-stone-700 hover:bg-stone-200 dark:hover:bg-stone-600 text-stone-800 dark:text-stone-100 font-bold text-xs sm:text-sm disabled:opacity-50 transition-colors"
                             >
-                                {submitting
-                                    ? 'Guardando...'
-                                    : editing
-                                    ? 'Guardar y Publicar'
-                                    : `Publicar ${meta.singular}`}
+                                Guardar Borrador
                             </button>
-                        )}
+                            {!isOcultoPorAdmin && (
+                                <button
+                                    type="submit"
+                                    disabled={submitting || !titulo.trim() || !descripcion.trim()}
+                                    className="w-full py-3 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-md disabled:opacity-50 transition-colors"
+                                >
+                                    {submitting
+                                        ? 'Guardando...'
+                                        : editing
+                                        ? 'Guardar y Publicar'
+                                        : `Publicar ${meta.singular}`}
+                                </button>
+                            )}
+                        </div>
                     </div>
                 </form>
             </div>

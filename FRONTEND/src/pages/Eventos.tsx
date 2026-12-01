@@ -32,9 +32,26 @@ type AgendaTab = 'upcoming' | 'novedades' | 'past';
 type OrigenFiltro = 'todos' | 'sociedad_rural' | 'institucion';
 
 const STORAGE_KEY = 'eventos_filtro_municipio';
-let cachedEventos: AgendaEvento[] | null = null;
-let cachedNovedades: PublicacionInstitucion[] | null = null;
+const cachedEventosByMun: Record<string, AgendaEvento[]> = {};
+const cachedNovedadesByMun: Record<string, PublicacionInstitucion[]> = {};
 let cachedTab: AgendaTab = 'upcoming';
+
+function getMunCacheKey(mun: string | null): string {
+  return mun ? mun.trim().toLowerCase() : '__ALL__';
+}
+
+function formatHoraDisplay(rawHora: string, esInstitucion: boolean): string | null {
+  const clean = rawHora.trim();
+  if (!clean) return null;
+  if (esInstitucion) {
+    // Respetar rangos o texto libre de instituciones (ej: "09:00 a 13:00 hs")
+    if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(clean)) {
+      return `${clean.slice(0, 5)} HS`;
+    }
+    return clean;
+  }
+  return `${clean.slice(0, 5)} HS`;
+}
 
 function parseEventoFecha(ev: AgendaEvento): Date | null {
   const fechaStr = ev.fecha_evento || ev.fecha;
@@ -51,18 +68,19 @@ export default function Eventos() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const [eventos, setEventos] = useState<AgendaEvento[]>(cachedEventos || []);
-  const [novedades, setNovedades] = useState<PublicacionInstitucion[]>(cachedNovedades || []);
-  const [loading, setLoading] = useState(!cachedEventos);
+  const [filtroMunicipio, setFiltroMunicipio] = useState<string | null>(
+    () => localStorage.getItem(STORAGE_KEY) || null
+  );
+  const initialCacheKey = getMunCacheKey(localStorage.getItem(STORAGE_KEY) || null);
+  const [eventos, setEventos] = useState<AgendaEvento[]>(cachedEventosByMun[initialCacheKey] || []);
+  const [novedades, setNovedades] = useState<PublicacionInstitucion[]>(cachedNovedadesByMun[initialCacheKey] || []);
+  const [loading, setLoading] = useState(!cachedEventosByMun[initialCacheKey]);
   const [loadingNovedades, setLoadingNovedades] = useState(false);
   const [error, setError] = useState('');
   const [errorNovedades, setErrorNovedades] = useState('');
   const [isAutoRetrying, setIsAutoRetrying] = useState(false);
   const [tab, setTab] = useState<AgendaTab>(cachedTab);
   const [filtroOrigen, setFiltroOrigen] = useState<OrigenFiltro>('todos');
-  const [filtroMunicipio, setFiltroMunicipio] = useState<string | null>(
-    () => localStorage.getItem(STORAGE_KEY) || null
-  );
   const [filtroMes, setFiltroMes] = useState<number | null>(null);
   const [municipiosList, setMunicipiosList] = useState<{ id: string, nombre: string }[]>([]);
   const [fetchTrigger, setFetchTrigger] = useState(0);
@@ -142,23 +160,33 @@ export default function Eventos() {
   };
 
   useEffect(() => {
+    let active = true;
+    const cacheKey = getMunCacheKey(filtroMunicipio);
+    const cachedForMun = cachedEventosByMun[cacheKey];
+
     const fetchEventos = async () => {
       try {
-        if (eventos.length === 0) setLoading(true);
+        if (cachedForMun) {
+          setEventos(cachedForMun);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         const url = filtroMunicipio
           ? `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/eventos?municipio=${encodeURIComponent(filtroMunicipio)}`
           : `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/eventos`;
         const res = await fetch(url);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Error al obtener eventos');
+        if (!active) return;
 
-        if (JSON.stringify(data.eventos || []) !== JSON.stringify(cachedEventos || [])) {
-          setEventos(data.eventos || []);
-          cachedEventos = data.eventos || [];
-        }
+        const list = data.eventos || [];
+        cachedEventosByMun[cacheKey] = list;
+        setEventos(list);
         autoRetried.current = false;
         setIsAutoRetrying(false);
       } catch (err: any) {
+        if (!active) return;
         if (!autoRetried.current) {
           autoRetried.current = true;
           setIsAutoRetrying(true);
@@ -172,23 +200,31 @@ export default function Eventos() {
           setError(err.message);
         }
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     if (firstLoadRef.current) {
       firstLoadRef.current = false;
-      fetchEventos();
-      return;
     }
 
     fetchEventos();
+    return () => {
+      active = false;
+    };
   }, [filtroMunicipio, fetchTrigger]);
 
   useEffect(() => {
     let active = true;
+    const cacheKey = getMunCacheKey(filtroMunicipio);
+    const cachedNov = cachedNovedadesByMun[cacheKey];
+
     const loadNovedades = async () => {
-      setLoadingNovedades(true);
+      if (cachedNov) {
+        setNovedades(cachedNov);
+      } else {
+        setLoadingNovedades(true);
+      }
       setErrorNovedades('');
       try {
         const res = await fetchPublicacionesPublicasInstituciones({
@@ -198,8 +234,8 @@ export default function Eventos() {
         });
         if (!active) return;
         const list = res.publicaciones || [];
+        cachedNovedadesByMun[cacheKey] = list;
         setNovedades(list);
-        cachedNovedades = list;
       } catch (err: any) {
         if (!active) return;
         setErrorNovedades(err?.message || 'No se pudieron cargar las novedades institucionales.');
@@ -240,12 +276,8 @@ export default function Eventos() {
 
   const now = new Date();
 
-  const displayedEvents = eventos.filter(ev => {
-    if (filtroOrigen !== 'todos') {
-      const evOrigen = ev.origen === 'institucion' || ev.fuente === 'institucion' ? 'institucion' : 'sociedad_rural';
-      if (evOrigen !== filtroOrigen) return false;
-    }
-
+  // 1. Eventos de la pestaña temporal actual (Próximos / Anteriores) antes del filtro por origen
+  const eventsInCurrentTab = eventos.filter(ev => {
     const dateObj = parseEventoFecha(ev);
     if (!dateObj) return tab === 'upcoming';
 
@@ -255,6 +287,30 @@ export default function Eventos() {
 
     return tab === 'upcoming' ? dateObj >= now : dateObj < now;
   });
+
+  const countTodos = eventsInCurrentTab.length;
+  const countInstituciones = eventsInCurrentTab.filter(
+    ev => ev.origen === 'institucion' || ev.fuente === 'institucion'
+  ).length;
+  const countSociedadRural = countTodos - countInstituciones;
+
+  // 2. Aplicar filtro por origen y orden cronológico correcto
+  //    - Próximos: más cercanos primero (ASC)
+  //    - Anteriores: más recientes primero (DESC)
+  const displayedEvents = eventsInCurrentTab
+    .filter(ev => {
+      if (filtroOrigen === 'todos') return true;
+      const evOrigen =
+        ev.origen === 'institucion' || ev.fuente === 'institucion'
+          ? 'institucion'
+          : 'sociedad_rural';
+      return evOrigen === filtroOrigen;
+    })
+    .sort((a, b) => {
+      const timeA = parseEventoFecha(a)?.getTime() ?? 0;
+      const timeB = parseEventoFecha(b)?.getTime() ?? 0;
+      return tab === 'past' ? timeB - timeA : timeA - timeB;
+    });
 
   const getImage = (ev: AgendaEvento): string | null => {
     const key = `${ev.origen || 'sr'}-${ev.id}`;
@@ -411,28 +467,40 @@ export default function Eventos() {
           {tab !== 'novedades' && (
             <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
               {([
-                { id: 'todos' as OrigenFiltro, label: 'Todos' },
-                { id: 'sociedad_rural' as OrigenFiltro, label: 'Sociedad Rural' },
-                { id: 'institucion' as OrigenFiltro, label: 'Instituciones' },
+                { id: 'todos' as OrigenFiltro, label: 'Todos', count: countTodos },
+                { id: 'sociedad_rural' as OrigenFiltro, label: 'Sociedad Rural', count: countSociedadRural },
+                { id: 'institucion' as OrigenFiltro, label: 'Instituciones', count: countInstituciones },
               ]).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setFiltroOrigen(opt.id)}
-                  className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
                     filtroOrigen === opt.id
                       ? 'bg-[#1f3b2c] text-white shadow-sm'
                       : 'bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-200 dark:border-stone-700'
                   }`}
                 >
-                  {opt.label}
+                  <span>{opt.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none ${
+                      filtroOrigen === opt.id
+                        ? 'bg-white/20 text-white'
+                        : 'bg-stone-100 dark:bg-stone-700 text-stone-500 dark:text-stone-300'
+                    }`}
+                  >
+                    {opt.count}
+                  </span>
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        <main className="flex-1 px-4 space-y-5 pb-24">
+        <main
+          className="flex-1 px-4 space-y-5"
+          style={{ paddingBottom: 'calc(7.5rem + env(safe-area-inset-bottom, 0px))' }}
+        >
           {tab === 'novedades' ? (
             loadingNovedades ? (
               <div className="flex flex-col items-center justify-center py-20 gap-4 text-stone-400">
@@ -629,54 +697,90 @@ export default function Eventos() {
               </button>
             </div>
           ) : displayedEvents.length === 0 ? (
-            /* CASOS 1, 2, 3 — Sin resultados (con o sin filtro) */
-            <div className="flex flex-col items-center justify-center py-20 gap-5 col-span-full">
+            /* Estados vacíos conscientes de pestaña, localidad y origen */
+            <div className="flex flex-col items-center justify-center py-16 gap-5 col-span-full">
               <div className="size-16 rounded-2xl bg-stone-100 dark:bg-stone-800 border border-stone-200/50 dark:border-stone-700/50 flex items-center justify-center">
                 <span className="material-symbols-outlined text-3xl text-stone-300 dark:text-stone-600">
-                  {tab === 'upcoming' ? 'event_upcoming' : 'event_busy'}
+                  {filtroOrigen === 'institucion'
+                    ? 'account_balance'
+                    : tab === 'upcoming'
+                    ? 'event_upcoming'
+                    : 'event_busy'}
                 </span>
               </div>
-              <div className="text-center px-8 space-y-2">
-                {filtroMunicipio ? (
-                  /* CASO 2 — Filtro de municipio sin resultados */
-                  <>
-                    <p className="font-bold text-sm text-stone-700 dark:text-stone-300">
-                      No hay {tab === 'upcoming' ? 'próximos' : 'eventos pasados'} para {filtroMunicipio}
-                    </p>
-                    <p className="text-xs text-stone-400 dark:text-stone-500 leading-relaxed">
-                      Podés explorar otras localidades o ver todos los eventos
-                    </p>
+              <div className="text-center px-6 space-y-2 max-w-sm">
+                <p className="font-bold text-sm text-stone-700 dark:text-stone-200">
+                  {filtroOrigen === 'institucion'
+                    ? tab === 'upcoming'
+                      ? filtroMunicipio
+                        ? `No hay actividades próximas de instituciones para ${filtroMunicipio}`
+                        : 'No hay actividades próximas de instituciones'
+                      : filtroMunicipio
+                      ? `No hay actividades finalizadas de instituciones para ${filtroMunicipio}`
+                      : 'No hay actividades finalizadas de instituciones'
+                    : filtroOrigen === 'sociedad_rural'
+                    ? tab === 'upcoming'
+                      ? filtroMunicipio
+                        ? `No hay próximos eventos de Sociedad Rural para ${filtroMunicipio}`
+                        : 'No hay próximos eventos de Sociedad Rural'
+                      : filtroMunicipio
+                      ? `No hay eventos pasados de Sociedad Rural para ${filtroMunicipio}`
+                      : 'No hay eventos finalizados de Sociedad Rural'
+                    : filtroMunicipio
+                    ? `No hay ${tab === 'upcoming' ? 'próximos eventos' : 'eventos pasados'} para ${filtroMunicipio}`
+                    : tab === 'upcoming'
+                    ? 'No hay eventos disponibles en este momento'
+                    : 'No hay historial de eventos finalizados'}
+                </p>
+
+                <p className="text-xs text-stone-400 dark:text-stone-400 leading-relaxed">
+                  {filtroOrigen === 'institucion'
+                    ? novedades.length > 0
+                      ? 'Aquí se muestran actividades con fecha. Hay novedades publicadas por instituciones disponibles en la pestaña Novedades.'
+                      : 'Las actividades con fecha publicadas por las instituciones adheridas aparecerán aquí.'
+                    : filtroMunicipio
+                    ? 'Podés explorar otras localidades o ver todos los eventos.'
+                    : tab === 'upcoming'
+                    ? 'Pronto se publicarán nuevas actividades y novedades.'
+                    : 'Los eventos pasados aparecerán aquí una vez que hayan finalizado.'}
+                </p>
+
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                  {filtroOrigen === 'institucion' && novedades.length > 0 && (
                     <button
+                      type="button"
+                      onClick={() => {
+                        setTab('novedades');
+                        cachedTab = 'novedades';
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#1f3b2c] text-white text-[11px] font-bold uppercase tracking-wider shadow-sm active:scale-95 transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">campaign</span>
+                      Ver Novedades ({novedades.length})
+                    </button>
+                  )}
+
+                  {filtroOrigen !== 'todos' && countTodos > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFiltroOrigen('todos')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold uppercase tracking-wider hover:bg-emerald-50 dark:hover:bg-emerald-900/20 active:scale-95 transition-all"
+                    >
+                      Ver todos ({countTodos})
+                    </button>
+                  )}
+
+                  {filtroMunicipio && (
+                    <button
+                      type="button"
                       onClick={handleClearFilter}
-                      className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold uppercase tracking-widest hover:bg-emerald-50 dark:hover:bg-emerald-900/20 active:scale-95 transition-all"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 text-[11px] font-bold uppercase tracking-wider hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all"
                     >
                       <span className="material-symbols-outlined text-[14px]">public</span>
                       Ver todas las localidades
                     </button>
-                  </>
-                ) : (
-                  /* CASO 1 — Sin eventos en absoluto */
-                  <>
-                    <p className="font-bold text-sm text-stone-700 dark:text-stone-300">
-                      {tab === 'upcoming'
-                        ? 'No hay eventos disponibles en este momento'
-                        : 'No hay historial de eventos finalizados'}
-                    </p>
-                    <p className="text-xs text-stone-400 dark:text-stone-500 leading-relaxed">
-                      {tab === 'upcoming'
-                        ? 'Pronto se publicarán nuevas actividades y novedades'
-                        : 'Los eventos pasados aparecerán aquí una vez que hayan finalizado'}
-                    </p>
-                    {/* CASO 3 — Mensaje dinámico según municipios disponibles */}
-                    {tab === 'upcoming' && (
-                      <p className="mt-4 text-xs text-stone-400 dark:text-stone-500 leading-relaxed">
-                        {municipiosList.length > 0
-                          ? 'Próximamente se sumarán eventos locales de cada localidad'
-                          : 'Próximamente se incorporarán nuevas localidades y eventos'}
-                      </p>
-                    )}
-                  </>
-                )}
+                  )}
+                </div>
               </div>
             </div>
           ) : (
@@ -690,7 +794,7 @@ export default function Eventos() {
                 const day = dateObj ? dateObj.toLocaleDateString('es-AR', { day: '2-digit' }) : null;
                 const esSocial = ev.tipo === 'Social';
                 const rawHora = ev.hora || ev.horario || '';
-                const horaDisplay = rawHora ? rawHora.slice(0, 5) : null;
+                const horaDisplay = formatHoraDisplay(rawHora, esInstitucion);
                 const lugarDisplay = ev.lugar && ev.lugar !== 'A definir' ? ev.lugar : null;
                 const fotosCount = Array.isArray(ev.imagenes) ? ev.imagenes.length : 0;
 
@@ -874,7 +978,7 @@ export default function Eventos() {
                               <div className="size-7 rounded-full bg-emerald-700/10 text-emerald-700 flex items-center justify-center">
                                 <span className="material-symbols-outlined text-[16px]">schedule</span>
                               </div>
-                              <span>{horaDisplay} HS</span>
+                              <span>{horaDisplay}</span>
                             </div>
                           ) : esSocial ? (
                             <div className="flex items-center gap-2 text-stone-400 text-[11px]">

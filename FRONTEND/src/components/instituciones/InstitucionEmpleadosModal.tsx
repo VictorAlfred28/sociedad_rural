@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import {
     CARGOS_EMPLEADO_INSTITUCION,
@@ -36,6 +36,15 @@ export function InstitucionEmpleadosModal({
         telefono: '',
         cargo: 'Empleado Institución',
     });
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => {
+            document.body.style.overflow = prevOverflow;
+        };
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -143,9 +152,15 @@ export function InstitucionEmpleadosModal({
     };
 
     return (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-            <div className="bg-white dark:bg-stone-800 w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-stone-700">
-                <div className="flex items-center justify-between mb-4">
+        <div
+            className="fixed inset-0 z-[110] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pt-safe-4"
+            onClick={onClose}
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white dark:bg-stone-800 w-full sm:max-w-lg max-h-[88dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl shadow-2xl border border-stone-200 dark:border-stone-700"
+            >
+                <div className="shrink-0 flex items-center justify-between px-5 pt-5 pb-3.5 sm:px-6 border-b border-stone-100 dark:border-stone-700/70">
                     <div>
                         <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
                             Cupo Institucional
@@ -157,11 +172,17 @@ export function InstitucionEmpleadosModal({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="w-9 h-9 rounded-full bg-stone-100 dark:bg-stone-700 flex items-center justify-center text-stone-500"
+                        aria-label="Cerrar"
+                        className="w-9 h-9 rounded-full bg-stone-100 dark:bg-stone-700 flex items-center justify-center text-stone-500 hover:bg-stone-200 dark:hover:bg-stone-600 transition-colors"
                     >
                         <span className="material-symbols-outlined">close</span>
                     </button>
                 </div>
+
+                <div
+                    className="flex-1 overflow-y-auto overscroll-contain px-5 pt-4 sm:px-6"
+                    style={{ paddingBottom: 'max(2.5rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)))' }}
+                >
 
                 {/* Barra de cupo */}
                 <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50">
@@ -329,6 +350,7 @@ export function InstitucionEmpleadosModal({
                         </div>
                     </form>
                 )}
+                </div>
             </div>
         </div>
     );
