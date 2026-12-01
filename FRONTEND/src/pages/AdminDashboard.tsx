@@ -15,13 +15,14 @@ import GestionPagos from '../components/admin/GestionPagos';
 import { useNavigate } from 'react-router-dom';
 import QRAcceso from '../components/admin/QRAcceso';
 import ModeracionInstituciones from '../components/admin/ModeracionInstituciones';
+import GestionCoe from '../components/admin/GestionCoe';
 
 export default function AdminDashboard() {
   const { user, token, logout } = useAuth();
   const navigate = useNavigate();
 
-  // Tabs: 'panel' | 'usuarios' | 'nuevo-comercio' | 'instituciones-contenido' | 'gestion-pagos' | 'auditoria' | 'eventos' | 'reportes' | 'administradores' | 'soporte' | 'qr-acceso'
-  const [activeTab, setActiveTab] = useState<'panel' | 'usuarios' | 'nuevo-comercio' | 'instituciones-contenido' | 'gestion-pagos' | 'auditoria' | 'eventos' | 'reportes' | 'administradores' | 'soporte' | 'qr-acceso'>('panel');
+  // Tabs: 'panel' | 'usuarios' | 'nuevo-comercio' | 'instituciones-contenido' | 'coe-alertas' | 'gestion-pagos' | 'auditoria' | 'eventos' | 'reportes' | 'administradores' | 'soporte' | 'qr-acceso'
+  const [activeTab, setActiveTab] = useState<'panel' | 'usuarios' | 'nuevo-comercio' | 'instituciones-contenido' | 'coe-alertas' | 'gestion-pagos' | 'auditoria' | 'eventos' | 'reportes' | 'administradores' | 'soporte' | 'qr-acceso'>('panel');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isPassModalOpen, setIsPassModalOpen] = useState(false);
@@ -66,6 +67,7 @@ export default function AdminDashboard() {
     { id: 'usuarios', icon: 'group', label: 'Gestión Socios' },
     { id: 'nuevo-comercio', icon: 'add_business', label: 'Gestión Integral' },
     { id: 'instituciones-contenido', icon: 'account_balance', label: 'Contenidos Instituciones' },
+    { id: 'coe-alertas', icon: 'warning', label: 'Alertas COE' },
     { id: 'eventos', icon: 'event_available', label: 'Gestión Eventos' },
     { id: 'gestion-pagos', icon: 'account_balance', label: 'Gestión de Pagos' },
     { id: 'soporte', icon: 'support_agent', label: 'Centro de Soporte', badge: supportCount > 0 ? supportCount : null },
@@ -264,6 +266,7 @@ export default function AdminDashboard() {
           {activeTab === 'usuarios' && <GestionUsuarios />}
           {activeTab === 'nuevo-comercio' && <NuevoComercio inlineMode={true} onSuccess={() => setActiveTab('usuarios')} />}
           {activeTab === 'instituciones-contenido' && <ModeracionInstituciones />}
+          {activeTab === 'coe-alertas' && <GestionCoe />}
           {activeTab === 'eventos' && <GestionEventos />}
           {activeTab === 'auditoria' && isSuperadmin && <PanelAuditoria />}
           {activeTab === 'administradores' && isSuperadmin && <GestionAdministradores />}

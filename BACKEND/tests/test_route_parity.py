@@ -166,6 +166,19 @@ EXPECTED_ROUTES = sorted([
     ("GET", "/api/admin/instituciones/publicaciones"),
     ("PATCH", "/api/admin/instituciones/publicaciones/{pub_id}/moderacion"),
     ("DELETE", "/api/admin/instituciones/publicaciones/{pub_id}"),
+    # Módulo independiente COE Corrientes
+    ("GET", "/api/coe/estado"),
+    ("GET", "/api/coe/alertas"),
+    ("GET", "/api/coe/alertas/{codigo_oficial}"),
+    ("POST", "/api/v1/coe/sync"),
+    ("POST", "/api/v1/coe/alertas/importar"),
+    ("GET", "/api/admin/coe/resumen"),
+    ("PUT", "/api/admin/coe/config"),
+    ("POST", "/api/admin/coe/sync"),
+    ("PATCH", "/api/admin/coe/alertas/{alerta_id}/estado"),
+    ("POST", "/api/admin/coe/alertas/{alerta_id}/whatsapp/revision"),
+    ("POST", "/api/admin/coe/test-whatsapp"),
+    ("POST", "/api/admin/coe/test-push"),
 ])
 
 

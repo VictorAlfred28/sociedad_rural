@@ -9,6 +9,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { usePlatform } from '../hooks/usePlatform';
 import { PublicacionInstitucion } from '../types/institucionContenido';
 import { fetchPublicacionesPublicasInstituciones } from '../services/institucionContenidoApi';
+import { CoeEstadoResponse, fetchCoeEstado } from '../services/coeApi';
+import AlertasCoeSection from '../components/coe/AlertasCoeSection';
 
 type AgendaEvento = Evento & {
   origen?: 'sociedad_rural' | 'institucion';
@@ -28,7 +30,7 @@ type AgendaEvento = Evento & {
   };
 };
 
-type AgendaTab = 'upcoming' | 'novedades' | 'past';
+type AgendaTab = 'upcoming' | 'novedades' | 'past' | 'coe';
 type OrigenFiltro = 'todos' | 'sociedad_rural' | 'institucion';
 
 const STORAGE_KEY = 'eventos_filtro_municipio';
@@ -86,6 +88,7 @@ export default function Eventos() {
   const [fetchTrigger, setFetchTrigger] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
+  const [coeEstado, setCoeEstado] = useState<CoeEstadoResponse | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const autoRetried = useRef(false);
   const firstLoadRef = useRef(true);
@@ -127,11 +130,43 @@ export default function Eventos() {
       setFiltroMes(null);
     }
     const tabParam = params.get('tab');
-    if (tabParam === 'novedades' || tabParam === 'upcoming' || tabParam === 'past') {
+    if (tabParam === 'novedades' || tabParam === 'upcoming' || tabParam === 'past' || tabParam === 'coe') {
       setTab(tabParam);
       cachedTab = tabParam;
     }
   }, [location.search]);
+
+  useEffect(() => {
+    let active = true;
+    fetchCoeEstado()
+      .then((res) => {
+        if (!active) return;
+        setCoeEstado(res);
+        if (!res.enabled) {
+          setTab((prev) => {
+            if (prev === 'coe') {
+              cachedTab = 'upcoming';
+              return 'upcoming';
+            }
+            return prev;
+          });
+        }
+      })
+      .catch(() => {
+        // Fail-safe: si COE está desactivado o falla, no altera Agenda y Novedades
+        if (!active) return;
+        setTab((prev) => {
+          if (prev === 'coe') {
+            cachedTab = 'upcoming';
+            return 'upcoming';
+          }
+          return prev;
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchMunicipios = async () => {
@@ -464,7 +499,39 @@ export default function Eventos() {
             </button>
           </div>
 
-          {tab !== 'novedades' && (
+          {coeEstado?.enabled && (
+            <button
+              type="button"
+              onClick={() => { setTab('coe'); cachedTab = 'coe'; }}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-left transition-all ${
+                tab === 'coe'
+                  ? 'bg-amber-500 text-stone-950 border-amber-400 shadow-sm'
+                  : 'bg-white/90 dark:bg-stone-900/90 border-amber-500/35 text-stone-800 dark:text-stone-100 hover:border-amber-500/60'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-wider">
+                <span className="material-symbols-outlined text-[18px]">warning</span>
+                COE / Alertas Oficiales
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  tab === 'coe'
+                    ? 'bg-stone-950/15 text-stone-950'
+                    : coeEstado.vigentes_srnc_count > 0
+                    ? 'bg-red-600 text-white'
+                    : coeEstado.vigentes_count > 0
+                    ? 'bg-amber-400 text-stone-950'
+                    : 'bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-300'
+                }`}
+              >
+                {coeEstado.vigentes_count > 0
+                  ? `${coeEstado.vigentes_count} vigentes${coeEstado.vigentes_srnc_count > 0 ? ` (${coeEstado.vigentes_srnc_count} SRNC)` : ''}`
+                  : 'Sin vigentes'}
+              </span>
+            </button>
+          )}
+
+          {tab !== 'novedades' && !(tab === 'coe' && coeEstado?.enabled) && (
             <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
               {([
                 { id: 'todos' as OrigenFiltro, label: 'Todos', count: countTodos },
@@ -501,7 +568,12 @@ export default function Eventos() {
           className="flex-1 px-4 space-y-5"
           style={{ paddingBottom: 'calc(7.5rem + env(safe-area-inset-bottom, 0px))' }}
         >
-          {tab === 'novedades' ? (
+          {tab === 'coe' && coeEstado?.enabled ? (
+            <AlertasCoeSection
+              filtroMunicipio={filtroMunicipio}
+              onClearMunicipio={handleClearFilter}
+            />
+          ) : tab === 'novedades' ? (
             loadingNovedades ? (
               <div className="flex flex-col items-center justify-center py-20 gap-4 text-stone-400">
                 <span className="material-symbols-outlined text-4xl animate-spin text-emerald-600">autorenew</span>

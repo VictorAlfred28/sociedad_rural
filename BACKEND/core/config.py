@@ -40,6 +40,10 @@ DEBUG_AUTH = os.getenv("DEBUG_AUTH", "false").lower() == "true"
 # --- FEATURE / MÓDULO QR DINÁMICO ---
 ENABLE_DYNAMIC_QR = True
 
+# --- FEATURE FLAG: INTEGRACIÓN COE CORRIENTES (DESACTIVADO POR DEFECTO) ---
+COE_INTEGRATION_ENABLED = os.getenv("COE_INTEGRATION_ENABLED", "false").lower() == "true"
+COE_SOURCE_URL = os.getenv("COE_SOURCE_URL", "https://coe.corrientes.gob.ar/alertas")
+
 # --- ZONA HORARIA ARGENTINA ---
 TZ_ARGENTINA = pytz.timezone("America/Argentina/Buenos_Aires")
 

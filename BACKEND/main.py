@@ -22,6 +22,7 @@ from routers.admin_users import router as admin_users_router
 from routers.auditoria import router as auditoria_router
 from routers.auth import router as auth_router
 from routers.chat import router as chat_router
+from routers.coe import router as coe_router
 from routers.comercios_empleados import router as comercios_empleados_router
 from routers.crons_webhooks import router as crons_webhooks_router
 from routers.cuotas_pagos import router as cuotas_pagos_router
@@ -192,6 +193,7 @@ app.include_router(eventos_router)
 app.include_router(cuotas_pagos_router)
 app.include_router(notificaciones_router)
 app.include_router(crons_webhooks_router)
+app.include_router(coe_router)
 app.include_router(chat_router)
 app.include_router(qr_router)
 app.include_router(auditoria_router)

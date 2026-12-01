@@ -17,6 +17,7 @@ const CarnetDigital = React.lazy(() => import('./pages/CarnetDigital'));
 const Cuotas = React.lazy(() => import('./pages/Cuotas'));
 const Eventos = React.lazy(() => import('./pages/Eventos'));
 const EventoDetail = React.lazy(() => import('./pages/EventoDetail'));
+const AlertaCoeDetalle = React.lazy(() => import('./pages/AlertaCoeDetalle'));
 const Promociones = React.lazy(() => import('./pages/Promociones'));
 const PromocionDetalle = React.lazy(() => import('./pages/PromocionDetalle'));
 const Perfil = React.lazy(() => import('./pages/Perfil'));
@@ -123,6 +124,7 @@ export default function App() {
           <Route path="/cuotas" element={<ProtectedRoute><Cuotas /></ProtectedRoute>} />
           <Route path="/eventos" element={<ProtectedRoute><Eventos /></ProtectedRoute>} />
           <Route path="/eventos/:slug" element={<ProtectedRoute><EventoDetail /></ProtectedRoute>} />
+          <Route path="/alertas-coe/:codigo" element={<ProtectedRoute><AlertaCoeDetalle /></ProtectedRoute>} />
           <Route path="/promociones" element={<ProtectedRoute><Promociones /></ProtectedRoute>} />
           <Route path="/promociones/:id" element={<ProtectedRoute><PromocionDetalle /></ProtectedRoute>} />
           <Route path="/perfil" element={<ProtectedRoute><Perfil /></ProtectedRoute>} />
