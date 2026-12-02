@@ -739,6 +739,46 @@ def test_concurrencia_lock_sync_reserva_push_y_hash_sin_texto_oficial():
             fcm_dup.assert_not_called()
 
 
+def test_revisar_whatsapp_mapea_acciones_a_estados_check_postgres():
+    from fastapi import BackgroundTasks
+    from schemas.coe import CoeWhatsappRevisionDTO
+    import services.coe_service as coe_srv
+
+    estados_check_pg = {"no_aplica", "pendiente", "aprobado_para_prueba", "prueba_enviada", "rechazado"}
+    fake_sb = _FakeSupabase({
+        "coe_alertas": [{
+            "id": "alerta-uuid-check-1",
+            "codigo_oficial": "2026-0095-AT",
+            "whatsapp_estado": "pendiente",
+            "whatsapp_preview": "texto original",
+        }],
+    })
+    admin_user = types.SimpleNamespace(id="467290c0-3061-4bab-930b-791236a824f1", email="admin@srnc.ar")
+    fake_req = types.SimpleNamespace(client=types.SimpleNamespace(host="127.0.0.1"), headers={})
+
+    with patch.object(coe_srv, "supabase", fake_sb):
+        res_ap = coe_srv.revisar_whatsapp_alerta_admin(
+            alerta_id="alerta-uuid-check-1",
+            dto=CoeWhatsappRevisionDTO(accion="aprobar_para_prueba", mensaje_personalizado="Texto revisado"),
+            admin_user=admin_user,
+            request=fake_req,
+            background_tasks=BackgroundTasks(),
+        )
+        assert res_ap["alerta"]["whatsapp_estado"] == "aprobado_para_prueba"
+        assert res_ap["alerta"]["whatsapp_estado"] in estados_check_pg
+        assert res_ap["alerta"]["whatsapp_preview"] == "Texto revisado"
+
+        res_rec = coe_srv.revisar_whatsapp_alerta_admin(
+            alerta_id="alerta-uuid-check-1",
+            dto=CoeWhatsappRevisionDTO(accion="rechazar"),
+            admin_user=admin_user,
+            request=fake_req,
+            background_tasks=BackgroundTasks(),
+        )
+        assert res_rec["alerta"]["whatsapp_estado"] == "rechazado"
+        assert res_rec["alerta"]["whatsapp_estado"] in estados_check_pg
+
+
 def test_apscheduler_sin_jobs_coe_make_unico_disparador():
     import main
 

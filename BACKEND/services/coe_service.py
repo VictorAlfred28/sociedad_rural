@@ -886,6 +886,13 @@ def obtener_resumen_admin_coe() -> Dict[str, Any]:
     }
 
 
+_MAPA_ACCION_WHATSAPP_ESTADO: Dict[str, str] = {
+    "aprobar_para_prueba": "aprobado_para_prueba",
+    "rechazar": "rechazado",
+    "pendiente": "pendiente",
+}
+
+
 def revisar_whatsapp_alerta_admin(
     alerta_id: str,
     dto: CoeWhatsappRevisionDTO,
@@ -899,8 +906,12 @@ def revisar_whatsapp_alerta_admin(
         raise HTTPException(status_code=404, detail="Alerta COE no encontrada.")
     alerta = res.data[0]
 
+    nuevo_estado = _MAPA_ACCION_WHATSAPP_ESTADO.get(dto.accion)
+    if not nuevo_estado:
+        raise HTTPException(status_code=400, detail=f"Acción WhatsApp inválida: {dto.accion}")
+
     update_data: Dict[str, Any] = {
-        "whatsapp_estado": dto.accion,
+        "whatsapp_estado": nuevo_estado,
         "whatsapp_aprobado_por": str(admin_user.id),
         "whatsapp_aprobado_at": datetime.now(TZ_ARGENTINA).isoformat(),
         "updated_at": datetime.now(TZ_ARGENTINA).isoformat(),
@@ -908,7 +919,12 @@ def revisar_whatsapp_alerta_admin(
     if dto.mensaje_personalizado is not None:
         update_data["whatsapp_preview"] = dto.mensaje_personalizado.strip()
 
-    upd = supabase.table("coe_alertas").update(update_data).eq("id", alerta_id).execute()
+    try:
+        upd = supabase.table("coe_alertas").update(update_data).eq("id", alerta_id).execute()
+    except Exception as exc:
+        logger.error(f"[COE-WA] Error actualizando estado WhatsApp de alerta {alerta_id}: {exc}")
+        raise HTTPException(status_code=500, detail="Error actualizando revisión WhatsApp en base de datos.")
+
     background_tasks.add_task(
         registrar_auditoria,
         usuario_id=admin_user.id,
@@ -918,11 +934,11 @@ def revisar_whatsapp_alerta_admin(
         tabla="coe_alertas",
         registro_id=alerta_id,
         datos_anteriores={"whatsapp_estado": alerta.get("whatsapp_estado")},
-        datos_nuevos={"whatsapp_estado": dto.accion},
+        datos_nuevos={"whatsapp_estado": nuevo_estado},
         modulo="Alertas COE",
         request=request,
     )
-    return {"message": f"Estado WhatsApp actualizado a '{dto.accion}'.", "alerta": upd.data[0] if upd.data else alerta}
+    return {"message": f"Estado WhatsApp actualizado a '{nuevo_estado}'.", "alerta": upd.data[0] if upd.data else alerta}
 
 
 def cambiar_visibilidad_alerta_admin(
