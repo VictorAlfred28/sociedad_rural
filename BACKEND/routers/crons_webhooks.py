@@ -10,6 +10,7 @@ from core.config import TZ_ARGENTINA, ESTADOS_ACTIVOS, EMAILS_EXCLUIDOS_MORA
 from core.database import supabase
 from core.security import get_current_admin, get_current_admin_optional, get_current_superadmin
 from services.cron_manager import acquire_cron_lock, release_cron_lock
+from services.push_service import enviar_notificacion_push_inapp
 from services.whatsapp_service import enviar_whatsapp
 from services.reminder_service import (
     business_days_between,
@@ -89,7 +90,7 @@ def detectar_mora(
             detail="Acceso no autorizado. Se requiere autenticación de admin o API secret válido."
         )
 
-    hoy = datetime.now()
+    hoy = datetime.now(TZ_ARGENTINA)
 
     # Si NO es admin, validar que sea después del día 10 (regla automática)
     if not admin_user and hoy.day < 10:
@@ -209,15 +210,73 @@ def detectar_mora(
                     logger.error(f"[DETECTAR MORA] Error procesando chunk de morosos (índices {i} a {i+chunk_size}): {str(e)}")
                     continue
 
-            # 5. Notificaciones WhatsApp (síncrono por regla)
+            # 5. Notificaciones WhatsApp + Push/In-App (con anti-duplicado mensual compartido con notificar_mora)
+            mes_actual_str = f"{anio_actual}-{mes_actual:02d}"
             for socio in morosos:
-                if socio.get("telefono"):
-                    mensaje_wa = (
-                        f"Hola {socio['nombre_apellido']}! 👋\n"
-                        f"Detectamos un atraso en el pago de tu cuota de *Sociedad Rural Del Norte De Corrientes* ({mes_actual}/{anio_actual}).\n\n"
-                        "¿Deseás regularizar tu situación? Respondé *SÍ*, *ACEPTO* o *PAGAR* para enviarte el detalle de tu deuda y el link de pago."
+                socio_id = socio["id"]
+                telefono = socio.get("telefono")
+
+                # 5A. WhatsApp (evitar duplicado mensual entre detectar_mora y notificar_mora)
+                if telefono:
+                    try:
+                        ya_wa = (
+                            supabase.table("notificaciones")
+                            .select("id")
+                            .eq("usuario_id", socio_id)
+                            .eq("tipo", "whatsapp_mora")
+                            .like("metadata->>mes", mes_actual_str)
+                            .limit(1)
+                            .execute()
+                        )
+                        if not (ya_wa.data and len(ya_wa.data) > 0):
+                            mensaje_wa = (
+                                f"Hola {socio['nombre_apellido']}! 👋\n"
+                                f"Detectamos un atraso en el pago de tu cuota de *Sociedad Rural Del Norte De Corrientes* ({mes_actual:02d}/{anio_actual}).\n\n"
+                                "¿Deseás regularizar tu situación? Respondé *SÍ*, *ACEPTO* o *PAGAR* para enviarte el detalle de tu deuda y el link de pago."
+                            )
+                            if enviar_whatsapp(telefono, mensaje_wa):
+                                supabase.table("notificaciones").insert({
+                                    "usuario_id": socio_id,
+                                    "tipo": "whatsapp_mora",
+                                    "mensaje": mensaje_wa,
+                                    "estado_envio": "enviado",
+                                    "titulo": "Notificación Mora WhatsApp",
+                                    "link_url": "/cuotas",
+                                    "leido": False,
+                                    "fecha": datetime.now(TZ_ARGENTINA).isoformat(),
+                                    "metadata": {
+                                        "mes": mes_actual_str,
+                                        "origen": "detectar_mora",
+                                        "telefono": telefono,
+                                    },
+                                }).execute()
+                    except Exception as wa_err:
+                        logger.error(f"[DETECTAR MORA] Error enviando/registrando WhatsApp para {socio_id}: {wa_err}")
+
+                # 5B. Push + In-App (1 vez por mes)
+                try:
+                    ya_push = (
+                        supabase.table("notificaciones")
+                        .select("id")
+                        .eq("usuario_id", socio_id)
+                        .eq("tipo", "mora_mensual")
+                        .gte("fecha", fecha_inicio_mes)
+                        .limit(1)
+                        .execute()
                     )
-                    enviar_whatsapp(socio["telefono"], mensaje_wa)
+                    if not (ya_push.data and len(ya_push.data) > 0):
+                        enviar_notificacion_push_inapp(
+                            usuario_id=socio_id,
+                            titulo="💰 Aviso de cuota pendiente",
+                            mensaje=(
+                                f"Tu cuota de {mes_actual:02d}/{anio_actual} figura vencida desde el día 10. "
+                                "Regularizala desde la app para mantener tus beneficios activos."
+                            ),
+                            link_url="/cuotas",
+                            tipo="mora_mensual",
+                        )
+                except Exception as push_err:
+                    logger.error(f"[DETECTAR MORA] Error enviando Push/In-App para {socio_id}: {push_err}")
 
         if cron_id:
             release_cron_lock(supabase, cron_id, "SUCCESS")
@@ -377,12 +436,12 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks):
                 f"[WEBHOOK] Socio encontrado: {socio['nombre_apellido']} (ID: {socio['id']})"
             )
 
-            # Buscar cuotas en estado PENDIENTE
+            # Buscar cuotas impagas (PENDIENTE o VENCIDO)
             res_pagos = (
                 supabase.table("pagos_cuotas")
                 .select("monto, fecha_vencimiento")
                 .eq("socio_id", socio["id"])
-                .eq("estado_pago", "PENDIENTE")
+                .in_("estado_pago", ["PENDIENTE", "VENCIDO"])
                 .order("fecha_vencimiento")
                 .execute()
             )
@@ -408,7 +467,7 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks):
                     f"{detalle}\n"
                     f"*Total adeudado: ${total:,.0f}*\n\n"
                     "Podés abonar y subir tu comprobante de transferencia siguiendo este link:\n"
-                    "https://sociedadruraldelnorte.agentech.ar/pagar-cuota\n\n"
+                    "https://sociedadruraldelnorte.agentech.ar/cuotas\n\n"
                     "_Muchas gracias! Sociedad Rural Del Norte De Corrientes._"
                 )
                 background_tasks.add_task(enviar_whatsapp, numero_sender, msg_deuda)
@@ -554,11 +613,15 @@ def cron_notificar_mora(request: Request):
             if notif_res.data and len(notif_res.data) > 0:
                 continue  # Ya fue notificado
                 
-            perfil_res = supabase.table("profiles").select("nombre_apellido, telefono, estado").eq("id", socio_id).execute()
+            perfil_res = supabase.table("profiles").select("nombre_apellido, telefono, estado, email").eq("id", socio_id).execute()
             if not perfil_res.data:
                 continue
-                
+
             perfil = perfil_res.data[0]
+            if perfil.get("email") in EMAILS_EXCLUIDOS_MORA:
+                continue
+            if perfil.get("estado") in REMINDER_EXCLUIR_ESTADOS:
+                continue
             telefono = perfil.get("telefono")
             
             if not telefono:
@@ -572,8 +635,11 @@ def cron_notificar_mora(request: Request):
             
             try:
                 # Usa Evolution API internamente de forma síncrona
-                enviar_whatsapp(telefono, mensaje)
-                
+                enviado_ok = enviar_whatsapp(telefono, mensaje)
+                if not enviado_ok:
+                    errores += 1
+                    continue
+
                 # Registrar el log de la notificación para evitar doble envío futuro
                 supabase.table("notificaciones").insert({
                     "usuario_id": socio_id,
@@ -581,7 +647,10 @@ def cron_notificar_mora(request: Request):
                     "mensaje": mensaje,
                     "estado_envio": "enviado",
                     "titulo": "Notificación Mora WhatsApp",
-                    "metadata": {"cuota_id": cuota_id, "mes": mes_actual_str, "telefono": telefono}
+                    "link_url": "/cuotas",
+                    "leido": False,
+                    "fecha": datetime.now(TZ_ARGENTINA).isoformat(),
+                    "metadata": {"cuota_id": cuota_id, "mes": mes_actual_str, "origen": "notificar_mora", "telefono": telefono}
                 }).execute()
                 
                 enviados += 1
@@ -797,9 +866,12 @@ def admin_reenviar_recordatorio(
         if telefono:
             try:
                 msg = _construir_mensaje_whatsapp(perfil.get("nombre_apellido", "Socio"), tipo_reminder)
-                enviar_whatsapp(telefono, msg)
-                _registrar_log_reminder(user_id, "whatsapp", "enviado", msg, tipo_reminder=tipo_reminder)
-                resultado["whatsapp"] = "enviado"
+                if enviar_whatsapp(telefono, msg):
+                    _registrar_log_reminder(user_id, "whatsapp", "enviado", msg, tipo_reminder=tipo_reminder)
+                    resultado["whatsapp"] = "enviado"
+                else:
+                    _registrar_log_reminder(user_id, "whatsapp", "fallido", motivo_omision="fallo_evolution_api", tipo_reminder=tipo_reminder)
+                    resultado["whatsapp"] = "fallido"
             except Exception as e:
                 _registrar_log_reminder(user_id, "whatsapp", "fallido", motivo_omision=str(e), tipo_reminder=tipo_reminder)
                 resultado["whatsapp"] = f"fallido: {str(e)}"

@@ -146,12 +146,12 @@ def _detectar_socios_sin_pago() -> list[dict]:
             else:
                 continue # Días entre 30 y 39 no reciben mensaje nuevo
 
-            # Verificar si tiene algún pago APROBADO
+            # Verificar si tiene algún pago confirmado (PAGADO en prod; APROBADO por compatibilidad)
             pago_aprobado = (
                 supabase.table("pagos_cuotas")
                 .select("id")
                 .eq("socio_id", uid)
-                .eq("estado_pago", "APROBADO")
+                .in_("estado_pago", ["PAGADO", "APROBADO"])
                 .limit(1)
                 .execute()
             )
@@ -163,7 +163,7 @@ def _detectar_socios_sin_pago() -> list[dict]:
                 supabase.table("pagos_cuotas")
                 .select("id")
                 .eq("socio_id", uid)
-                .eq("estado_pago", "REVISION")
+                .in_("estado_pago", ["PENDIENTE_VALIDACION", "REVISION"])
                 .limit(1)
                 .execute()
             )
@@ -227,9 +227,13 @@ def _procesar_recordatorio_socio(socio: dict) -> dict:
     if telefono and not _reminder_en_cooldown(uid, "whatsapp", tipo_reminder):
         try:
             mensaje_wa = _construir_mensaje_whatsapp(nombre, tipo_reminder)
-            enviar_whatsapp(telefono, mensaje_wa)
-            _registrar_log_reminder(uid, "whatsapp", "enviado", mensaje_wa, tipo_reminder=tipo_reminder)
-            resultado["whatsapp"] = "enviado"
+            enviado_ok = enviar_whatsapp(telefono, mensaje_wa)
+            if enviado_ok:
+                _registrar_log_reminder(uid, "whatsapp", "enviado", mensaje_wa, tipo_reminder=tipo_reminder)
+                resultado["whatsapp"] = "enviado"
+            else:
+                _registrar_log_reminder(uid, "whatsapp", "fallido", motivo_omision="fallo_evolution_api", tipo_reminder=tipo_reminder)
+                resultado["whatsapp"] = "fallido"
         except Exception as e:
             _registrar_log_reminder(uid, "whatsapp", "fallido", motivo_omision=str(e), tipo_reminder=tipo_reminder)
             resultado["whatsapp"] = "fallido"
