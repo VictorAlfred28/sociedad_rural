@@ -22,6 +22,7 @@ from schemas.users import (
 )
 from services.audit_service import registrar_auditoria
 from services.email_service import _html_aprobacion, enviar_email_html
+from services.inscripcion_service import enviar_bienvenida_aprobacion_whatsapp
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Administración de Usuarios"])
@@ -317,6 +318,11 @@ def approve_user(
                 status_code=400, detail="ID de usuario inválido (No es UUID)"
             )
 
+        perfil_ant = (
+            supabase.table("profiles").select("estado").eq("id", user_id).execute()
+        )
+        estado_anterior = perfil_ant.data[0].get("estado") if perfil_ant.data else None
+
         update_payload = {"estado": "APROBADO", "inscripcion_pagada": True}
         res = (
             supabase.table("profiles")
@@ -338,7 +344,7 @@ def approve_user(
             accion="APPROVE",
             tabla="profiles",
             registro_id=user_id,
-            datos_anteriores={"estado": "PENDIENTE"},
+            datos_anteriores={"estado": estado_anterior or "PENDIENTE"},
             datos_nuevos={"estado": "APROBADO"},
             modulo="Gestión Usuarios",
             request=request,
@@ -355,6 +361,17 @@ def approve_user(
                     nombre=usuario_aprobado.get("nombre_apellido", ""),
                     login_url=f"{frontend_url}/login",
                 ),
+            )
+
+        # WhatsApp de bienvenida (best-effort, solo en transición inicial PENDIENTE -> APROBADO)
+        if estado_anterior == "PENDIENTE":
+            background_tasks.add_task(
+                enviar_bienvenida_aprobacion_whatsapp,
+                usuario_id=user_id,
+                telefono=usuario_aprobado.get("telefono"),
+                nombre=usuario_aprobado.get("nombre_apellido", ""),
+                rol=usuario_aprobado.get("rol"),
+                es_empleado_comercial=bool(usuario_aprobado.get("es_empleado_comercial")),
             )
 
         return {"message": "Usuario aprobado correctamente"}
@@ -483,14 +500,14 @@ def update_user_status(
             request=request,
         )
 
-        # Enviar email de aprobación si pasa de PENDIENTE a APROBADO
+        # Enviar email y WhatsApp de bienvenida si pasa de PENDIENTE a APROBADO
         usuario_actualizado = res.data[0] if res.data else {}
-        if (
+        es_aprobacion_inicial = (
             req.estado == "APROBADO"
             and datos_anteriores
             and datos_anteriores.get("estado") == "PENDIENTE"
-            and usuario_actualizado.get("email")
-        ):
+        )
+        if es_aprobacion_inicial and usuario_actualizado.get("email"):
             frontend_url = os.getenv("FRONTEND_URL", "https://sociedadruraldelnorte.agentech.ar")
             background_tasks.add_task(
                 enviar_email_html,
@@ -500,6 +517,16 @@ def update_user_status(
                     nombre=usuario_actualizado.get("nombre_apellido", ""),
                     login_url=f"{frontend_url}/login",
                 ),
+            )
+
+        if es_aprobacion_inicial:
+            background_tasks.add_task(
+                enviar_bienvenida_aprobacion_whatsapp,
+                usuario_id=user_id,
+                telefono=usuario_actualizado.get("telefono"),
+                nombre=usuario_actualizado.get("nombre_apellido", ""),
+                rol=usuario_actualizado.get("rol"),
+                es_empleado_comercial=bool(usuario_actualizado.get("es_empleado_comercial")),
             )
 
         return {"message": f"Estado actualizado a {req.estado}", "user": res.data[0]}

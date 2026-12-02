@@ -1,4 +1,5 @@
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -71,6 +72,153 @@ def enviar_aviso_inscripcion_whatsapp(telefono: Optional[str], nombre: str, tipo
         f"Podés subir el comprobante desde la pantalla de confirmación de registro o enviarlo por este medio junto con tu DNI/CUIT. ¡Muchas gracias!"
     )
     enviar_whatsapp(str(telefono).strip(), mensaje)
+
+
+ROLES_BIENVENIDA_WHATSAPP = frozenset({"SOCIO", "COMERCIO", "EMPLEADO COMERCIAL", "EMPLEADO_COMERCIAL"})
+
+
+def resolver_tipo_bienvenida(rol: Optional[str], es_empleado_comercial: bool = False) -> Optional[str]:
+    """
+    Determina si el perfil corresponde a uno de los 3 tipos habilitados para
+    recibir WhatsApp de bienvenida: SOCIO, COMERCIO o EMPLEADO_COMERCIAL.
+    Retorna None para otros roles (ADMIN, SUPERADMIN, INSTITUCION, etc.).
+    """
+    rol_norm = str(rol or "").strip().upper()
+    if es_empleado_comercial or rol_norm in {"EMPLEADO COMERCIAL", "EMPLEADO_COMERCIAL"}:
+        return "EMPLEADO_COMERCIAL"
+    if rol_norm == "COMERCIO":
+        return "COMERCIO"
+    if rol_norm == "SOCIO":
+        return "SOCIO"
+    return None
+
+
+def construir_mensaje_bienvenida_whatsapp(
+    nombre: str,
+    tipo_bienvenida: str,
+    login_url: str,
+) -> str:
+    """Construye el mensaje institucional de bienvenida por WhatsApp según el rol aprobado."""
+    nombre_limpio = (nombre or "").strip() or "Socio/a"
+
+    if tipo_bienvenida == "COMERCIO":
+        return (
+            f"¡Hola {nombre_limpio}! 👋\n\n"
+            f"🎉 *¡Bienvenido/a oficialmente como Comercio Adherido de la Sociedad Rural del Norte de Corrientes!*\n\n"
+            f"Confirmamos que tu cuenta de comercio ya fue *aprobada*. A partir de ahora podés ingresar al portal y a la app para acceder a:\n"
+            f"• Publicación y gestión de tus beneficios y ofertas para socios\n"
+            f"• Escáner QR para validar socios activos\n"
+            f"• Gestión de tus empleados comerciales adheridos\n"
+            f"• Agenda de eventos, Alertas Oficiales COE y asistente SapucAI\n\n"
+            f"📲 Ingresá desde aquí:\n"
+            f"{login_url}\n\n"
+            f"¡Gracias por sumarte! 🤝\n"
+            f"_Sociedad Rural del Norte de Corrientes_"
+        )
+
+    if tipo_bienvenida == "EMPLEADO_COMERCIAL":
+        return (
+            f"¡Hola {nombre_limpio}! 👋\n\n"
+            f"🎉 *¡Bienvenido/a oficialmente a la Sociedad Rural del Norte de Corrientes!*\n\n"
+            f"Confirmamos que recibimos tu inscripción y tu cuenta de *empleado comercial* ya fue *aprobada*. A partir de ahora podés ingresar al portal y a la app para acceder a:\n"
+            f"• Tu carnet digital y código QR de socio\n"
+            f"• Beneficios y descuentos en comercios adheridos\n"
+            f"• Agenda de eventos y Alertas Oficiales COE\n"
+            f"• Asistente institucional SapucAI\n\n"
+            f"📲 Ingresá desde aquí:\n"
+            f"{login_url}\n\n"
+            f"¡Gracias por sumarte! 🤝\n"
+            f"_Sociedad Rural del Norte de Corrientes_"
+        )
+
+    # Default: SOCIO
+    return (
+        f"¡Hola {nombre_limpio}! 👋\n\n"
+        f"🎉 *¡Bienvenido/a oficialmente a la Sociedad Rural del Norte de Corrientes!*\n\n"
+        f"Confirmamos que recibimos tu inscripción y tu cuenta de socio ya fue *aprobada*. A partir de ahora podés ingresar al portal y a la app para acceder a:\n"
+        f"• Tu carnet digital y código QR de socio\n"
+        f"• Beneficios y descuentos en comercios adheridos\n"
+        f"• Agenda de eventos y Alertas Oficiales COE\n"
+        f"• Asistente institucional SapucAI\n\n"
+        f"📲 Ingresá desde aquí:\n"
+        f"{login_url}\n\n"
+        f"¡Gracias por sumarte! 🤝\n"
+        f"_Sociedad Rural del Norte de Corrientes_"
+    )
+
+
+def enviar_bienvenida_aprobacion_whatsapp(
+    usuario_id: str,
+    telefono: Optional[str],
+    nombre: str,
+    rol: Optional[str],
+    es_empleado_comercial: bool = False,
+) -> bool:
+    """
+    Envía el WhatsApp automático de bienvenida tras la aprobación inicial (PENDIENTE -> APROBADO).
+    Best-effort: nunca lanza excepciones para no bloquear la aprobación administrativa.
+    Deduplica usando auditoria_logs (accion='WHATSAPP_BIENVENIDA') para garantizar máximo 1 envío.
+    """
+    try:
+        tipo_bienvenida = resolver_tipo_bienvenida(rol, es_empleado_comercial=es_empleado_comercial)
+        if not tipo_bienvenida:
+            return False
+
+        telefono_limpio = str(telefono or "").strip()
+        if not telefono_limpio:
+            logger.info(f"[BIENVENIDA WA] Usuario {usuario_id} sin teléfono cargado; omitido.")
+            return False
+
+        # Anti-duplicado: verificar si ya se envió una bienvenida exitosa previamente
+        try:
+            prev = (
+                supabase.table("auditoria_logs")
+                .select("id, datos_nuevos")
+                .eq("accion", "WHATSAPP_BIENVENIDA")
+                .eq("registro_id", str(usuario_id))
+                .execute()
+            )
+            ya_enviada = any(
+                isinstance(row.get("datos_nuevos"), dict)
+                and row["datos_nuevos"].get("estado_envio") == "enviado"
+                for row in (prev.data or [])
+            )
+            if ya_enviada:
+                logger.info(f"[BIENVENIDA WA] Bienvenida ya enviada previamente a {usuario_id}; omitido.")
+                return False
+        except Exception as dup_err:
+            logger.warning(f"[BIENVENIDA WA] No se pudo verificar duplicado para {usuario_id}: {dup_err}")
+
+        frontend_url = os.getenv("FRONTEND_URL", "https://sociedadruraldelnorte.agentech.ar").rstrip("/")
+        login_url = f"{frontend_url}/login"
+        mensaje = construir_mensaje_bienvenida_whatsapp(nombre, tipo_bienvenida, login_url)
+
+        enviado_ok = bool(enviar_whatsapp(telefono_limpio, mensaje))
+        estado_envio = "enviado" if enviado_ok else "fallido"
+
+        try:
+            supabase.table("auditoria_logs").insert({
+                "usuario_id": str(usuario_id),
+                "email_usuario": "sistema_bienvenida",
+                "rol_usuario": "SYSTEM",
+                "accion": "WHATSAPP_BIENVENIDA",
+                "tabla_afectada": "profiles",
+                "registro_id": str(usuario_id),
+                "datos_anteriores": None,
+                "datos_nuevos": {
+                    "canal": "whatsapp",
+                    "tipo_bienvenida": tipo_bienvenida,
+                    "estado_envio": estado_envio,
+                },
+                "modulo": "Bienvenida",
+            }).execute()
+        except Exception as log_err:
+            logger.warning(f"[BIENVENIDA WA] No se pudo registrar auditoría para {usuario_id}: {log_err}")
+
+        return enviado_ok
+    except Exception as e:
+        logger.error(f"[BIENVENIDA WA] Error inesperado enviando bienvenida a {usuario_id}: {e}")
+        return False
 
 
 async def subir_comprobante_inscripcion(
