@@ -3,6 +3,8 @@ import sys
 import logging
 from datetime import datetime, date
 
+from core.security import is_exempt_from_billing_restrictions
+
 logger = logging.getLogger(__name__)
 
 def sync_financial_states(supabase_client, financial_engine) -> dict:
@@ -17,7 +19,15 @@ def sync_financial_states(supabase_client, financial_engine) -> dict:
         hoy = datetime.now()
         
         # Traer todos los perfiles relevantes
-        response = supabase_client.table("profiles").select("id, estado, estado_financiero, nombre_apellido, gracia_extendida_hasta").in_("estado", ["APROBADO", "RESTRINGIDO", "SUSPENDIDO"]).execute()
+        response = (
+            supabase_client.table("profiles")
+            .select(
+                "id, estado, estado_financiero, nombre_apellido, gracia_extendida_hasta, "
+                "rol, email, es_admin_raiz, numero_socio"
+            )
+            .in_("estado", ["APROBADO", "RESTRINGIDO", "SUSPENDIDO"])
+            .execute()
+        )
         perfiles = response.data or []
         
         inconsistencias = []
@@ -25,6 +35,8 @@ def sync_financial_states(supabase_client, financial_engine) -> dict:
         
         for p in perfiles:
             socio_id = p["id"]
+            if is_exempt_from_billing_restrictions(socio_id, profile=p):
+                continue
             estado_actual = p["estado"]
             estado_fin_actual_db = p.get("estado_financiero")
             gracia_extendida = p.get("gracia_extendida_hasta")

@@ -6,6 +6,7 @@ from firebase_admin import messaging
 
 from core.config import TZ_ARGENTINA, EMAILS_EXCLUIDOS_MORA
 from core.database import supabase
+from core.security import is_exempt_from_billing_restrictions
 from services.whatsapp_service import enviar_whatsapp
 
 logger = logging.getLogger(__name__)
@@ -106,7 +107,10 @@ def _detectar_socios_sin_pago() -> list[dict]:
         # Socios Y empleados comerciales activos registrados hace al menos 29 días
         perfiles_res = (
             supabase.table("profiles")
-            .select("id, nombre_apellido, telefono, email, estado, created_at, rol, es_empleado_comercial, activo_empleado")
+            .select(
+                "id, nombre_apellido, telefono, email, estado, created_at, rol, "
+                "es_empleado_comercial, activo_empleado, es_admin_raiz, numero_socio"
+            )
             .in_("estado", ["APROBADO", "PENDIENTE"])
             .lt("created_at", fecha_limite)
             .execute()
@@ -122,7 +126,7 @@ def _detectar_socios_sin_pago() -> list[dict]:
         now_utc = datetime.now(timezone.utc)
 
         for p in perfiles:
-            if p.get("email") in EMAILS_EXCLUIDOS_MORA:
+            if is_exempt_from_billing_restrictions(p.get("id"), profile=p):
                 continue
                 
             uid = p["id"]

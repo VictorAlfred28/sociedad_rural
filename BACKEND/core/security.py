@@ -1,13 +1,116 @@
 import logging
-from typing import Optional
+from typing import Iterable, Optional
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from core.config import EMAILS_EXCLUIDOS_MORA, ROOT_ADMIN_USER_ID
 from core.database import supabase, supabase_anon
 
 logger = logging.getLogger(__name__)
 
 security = HTTPBearer()
+
+
+def is_root_admin(user_id: Optional[str], profile: Optional[dict] = None) -> bool:
+    """
+    Identifica de forma inequívoca al Administrador Raíz mediante UUID estable
+    y/o columna protegida `profiles.es_admin_raiz` en PostgreSQL.
+    Nunca depende únicamente del correo electrónico.
+    """
+    if profile and profile.get("es_admin_raiz") is True:
+        return True
+    uid = str(user_id or "").strip().lower()
+    if uid and ROOT_ADMIN_USER_ID and uid == ROOT_ADMIN_USER_ID:
+        return True
+    return False
+
+
+def get_user_role_names(user_id: str) -> list[str]:
+    """Obtiene los nombres de roles asignados al usuario en `user_roles`."""
+    try:
+        roles_res = (
+            supabase.table("user_roles")
+            .select("roles(nombre)")
+            .eq("user_id", str(user_id))
+            .execute()
+        )
+        role_names: list[str] = []
+        for item in roles_res.data or []:
+            role_obj = item.get("roles")
+            if isinstance(role_obj, dict) and role_obj.get("nombre"):
+                role_names.append(str(role_obj["nombre"]))
+            elif isinstance(role_obj, list):
+                for sub in role_obj:
+                    if isinstance(sub, dict) and sub.get("nombre"):
+                        role_names.append(str(sub["nombre"]))
+        return role_names
+    except Exception as e:
+        logger.warning(f"[AUTH] Error leyendo user_roles para {user_id}: {e}")
+        return []
+
+
+def _tiene_obligacion_socio_separada(user_id: str, profile: Optional[dict] = None) -> bool:
+    """
+    Determina si un administrador secundario tiene una obligación explícita de socio
+    separada (por ejemplo, numero_socio asignado o suscripción activa de socio).
+    """
+    if profile and profile.get("numero_socio"):
+        return True
+    try:
+        sus_res = (
+            supabase.table("suscripciones")
+            .select("id")
+            .eq("socio_id", str(user_id))
+            .limit(1)
+            .execute()
+        )
+        if sus_res.data:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def is_exempt_from_billing_restrictions(
+    user_id: Optional[str],
+    profile: Optional[dict] = None,
+    user_roles: Optional[Iterable[str]] = None,
+) -> bool:
+    """
+    Determina si una cuenta está exenta de reglas automáticas de mora, cobranza y
+    suspensión comercial destinadas a socios:
+    - Administrador Raíz (es_admin_raiz=TRUE / ROOT_ADMIN_USER_ID): exención incondicional.
+    - SUPERADMIN / ADMINISTRADOR / profiles.rol == 'ADMIN': exentos de mora comercial
+      cuando no poseen obligaciones de socio separadas.
+    - Emails en EMAILS_EXCLUIDOS_MORA: compatibilidad heredada.
+    """
+    if is_root_admin(user_id, profile):
+        return True
+
+    email_norm = str((profile or {}).get("email") or "").strip().lower()
+    if email_norm and email_norm in EMAILS_EXCLUIDOS_MORA:
+        return True
+
+    rol_perfil = str((profile or {}).get("rol") or "").strip().upper()
+    roles_set = (
+        {str(r).strip().upper() for r in user_roles if r}
+        if user_roles is not None
+        else (
+            {r.upper() for r in get_user_role_names(str(user_id))}
+            if user_id and rol_perfil != "ADMIN"
+            else set()
+        )
+    )
+
+    es_cuenta_administrativa = (
+        rol_perfil == "ADMIN"
+        or "SUPERADMIN" in roles_set
+        or "ADMINISTRADOR" in roles_set
+    )
+    if es_cuenta_administrativa and user_id:
+        return not _tiene_obligacion_socio_separada(str(user_id), profile)
+
+    return False
 
 
 def get_current_superadmin(
@@ -19,20 +122,22 @@ def get_current_superadmin(
         if not user_res or not user_res.user:
             raise HTTPException(status_code=401, detail="Token inválido")
 
-        roles_res = (
-            supabase.table("user_roles")
-            .select("roles(nombre)")
-            .eq("user_id", user_res.user.id)
+        profile_res = (
+            supabase.table("profiles")
+            .select("rol, estado, es_admin_raiz")
+            .eq("id", user_res.user.id)
             .execute()
         )
-        user_roles = (
-            [r["roles"]["nombre"] for r in roles_res.data if r.get("roles")]
-            if roles_res.data
-            else []
-        )
+        profile = profile_res.data[0] if profile_res.data else {}
+        es_raiz = is_root_admin(user_res.user.id, profile)
+        user_roles = get_user_role_names(user_res.user.id)
 
-        if "SUPERADMIN" not in user_roles:
+        if not es_raiz and "SUPERADMIN" not in user_roles:
             raise HTTPException(status_code=403, detail="Requiere rol de SUPERADMIN")
+
+        # Un SUPERADMIN no raíz suspendido por decisión administrativa legítima queda bloqueado
+        if not es_raiz and profile.get("estado") in {"SUSPENDIDO", "RECHAZADO"}:
+            raise HTTPException(status_code=403, detail=f"CUENTA_{profile.get('estado')}")
 
         return user_res.user
     except Exception as e:
@@ -51,30 +156,27 @@ def get_current_admin(credentials: HTTPAuthorizationCredentials = Depends(securi
 
         profile_res = (
             supabase.table("profiles")
-            .select("rol")
+            .select("rol, estado, es_admin_raiz")
             .eq("id", user_res.user.id)
             .execute()
         )
-        roles_res = (
-            supabase.table("user_roles")
-            .select("roles(nombre)")
-            .eq("user_id", user_res.user.id)
-            .execute()
-        )
-        user_roles = (
-            [r["roles"]["nombre"] for r in roles_res.data if r.get("roles")]
-            if roles_res.data
-            else []
-        )
+        profile = profile_res.data[0] if profile_res.data else {}
+        es_raiz = is_root_admin(user_res.user.id, profile)
+        user_roles = get_user_role_names(user_res.user.id)
 
         has_admin_role = (
-            "SUPERADMIN" in user_roles
+            es_raiz
+            or "SUPERADMIN" in user_roles
             or "ADMINISTRADOR" in user_roles
-            or (profile_res.data and profile_res.data[0].get("rol") == "ADMIN")
+            or profile.get("rol") == "ADMIN"
         )
 
         if not has_admin_role:
             raise HTTPException(status_code=403, detail="Requiere rol de Administrador")
+
+        # Administradores secundarios suspendidos/rechazados por seguridad quedan bloqueados
+        if not es_raiz and profile.get("estado") in {"SUSPENDIDO", "RECHAZADO"}:
+            raise HTTPException(status_code=403, detail=f"CUENTA_{profile.get('estado')}")
 
         return user_res.user
     except Exception as e:
@@ -110,29 +212,25 @@ async def get_current_admin_optional(request: Request):
 
         profile_res = (
             supabase.table("profiles")
-            .select("rol")
+            .select("rol, estado, es_admin_raiz")
             .eq("id", user_res.user.id)
             .execute()
         )
-        roles_res = (
-            supabase.table("user_roles")
-            .select("roles(nombre)")
-            .eq("user_id", user_res.user.id)
-            .execute()
-        )
-        user_roles = (
-            [r["roles"]["nombre"] for r in roles_res.data if r.get("roles")]
-            if roles_res.data
-            else []
-        )
+        profile = profile_res.data[0] if profile_res.data else {}
+        es_raiz = is_root_admin(user_res.user.id, profile)
+        user_roles = get_user_role_names(user_res.user.id)
 
         has_admin_role = (
-            "SUPERADMIN" in user_roles
+            es_raiz
+            or "SUPERADMIN" in user_roles
             or "ADMINISTRADOR" in user_roles
-            or (profile_res.data and profile_res.data[0].get("rol") == "ADMIN")
+            or profile.get("rol") == "ADMIN"
         )
 
         if not has_admin_role:
+            return None
+
+        if not es_raiz and profile.get("estado") in {"SUSPENDIDO", "RECHAZADO"}:
             return None
 
         return user_res.user

@@ -10,7 +10,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from core.config import ESTADOS_VALIDOS
 from core.database import supabase
 from core.logging_utils import log_debug, log_secure
-from core.security import get_current_admin, get_current_superadmin
+from core.security import (
+    get_current_admin,
+    get_current_superadmin,
+    get_user_role_names,
+    is_root_admin,
+)
 from core.validators import sanitizar_y_validar_telefono
 from schemas.auth import ResetPasswordRequest
 from schemas.users import (
@@ -26,6 +31,53 @@ from services.inscripcion_service import enviar_bienvenida_aprobacion_whatsapp
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Administración de Usuarios"])
+
+
+def _validar_proteccion_jerarquica_admin(
+    actor_id: str,
+    target_id: str,
+    target_profile: Optional[dict] = None,
+    permitir_auto_edicion: bool = False,
+) -> None:
+    """
+    Protección jerárquica administrativa:
+    1. Nadie puede suspender, rechazar, degradar ni eliminar al Administrador Raíz.
+    2. Solo el Administrador Raíz puede gestionar cuentas SUPERADMIN.
+    3. Un ADMINISTRADOR secundario no puede gestionar cuentas de Administrador/SUPERADMIN.
+    4. El Administrador Raíz (o SUPERADMIN) SÍ puede suspender/gestionar cuentas ADMINISTRADOR secundarias.
+    """
+    es_mismo_usuario = str(actor_id) == str(target_id)
+    target_es_raiz = is_root_admin(target_id, target_profile)
+
+    if target_es_raiz and not (permitir_auto_edicion and es_mismo_usuario):
+        raise HTTPException(
+            status_code=403,
+            detail="El Administrador Raíz está protegido y no puede ser suspendido, rechazado, degradado ni eliminado.",
+        )
+
+    actor_es_raiz = is_root_admin(actor_id)
+    actor_roles = get_user_role_names(actor_id)
+    actor_es_superadmin = actor_es_raiz or ("SUPERADMIN" in actor_roles)
+
+    target_roles = get_user_role_names(target_id)
+    target_es_superadmin = target_es_raiz or ("SUPERADMIN" in target_roles)
+    target_es_admin = (
+        target_es_superadmin
+        or ("ADMINISTRADOR" in target_roles)
+        or ((target_profile or {}).get("rol") == "ADMIN")
+    )
+
+    if target_es_superadmin and not actor_es_raiz and not (permitir_auto_edicion and es_mismo_usuario):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo el Administrador Raíz puede modificar o gestionar cuentas SUPERADMIN.",
+        )
+
+    if target_es_admin and not actor_es_superadmin and not (permitir_auto_edicion and es_mismo_usuario):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo un SUPERADMIN o el Administrador Raíz puede gestionar cuentas de Administrador.",
+        )
 
 
 # ── GESTIÓN DE ADMINISTRADORES (SOLO SUPERADMIN) ─────────────────────────
@@ -171,6 +223,19 @@ def update_administrador_role(
                 status_code=400, detail="No puedes degradar tu propio rol de Superadmin"
             )
 
+        target_prof_res = (
+            supabase.table("profiles")
+            .select("id, rol, estado, es_admin_raiz")
+            .eq("id", user_id)
+            .execute()
+        )
+        target_prof = target_prof_res.data[0] if target_prof_res.data else None
+        _validar_proteccion_jerarquica_admin(
+            actor_id=superadmin_user.id,
+            target_id=user_id,
+            target_profile=target_prof,
+        )
+
         rol_asignar = req.rol.upper()
         if rol_asignar not in ["SUPERADMIN", "ADMINISTRADOR"]:
             raise HTTPException(status_code=400, detail="Rol inválido")
@@ -257,6 +322,12 @@ def delete_administrador(
         prof_res = supabase.table("profiles").select("*").eq("id", user_id).execute()
         if not prof_res.data:
             raise HTTPException(status_code=404, detail="Administrador no encontrado")
+
+        _validar_proteccion_jerarquica_admin(
+            actor_id=superadmin_user.id,
+            target_id=user_id,
+            target_profile=prof_res.data[0],
+        )
 
         # Delete from Auth (Cascade)
         supabase.auth.admin.delete_user(user_id)
@@ -397,6 +468,19 @@ def reject_user(
                 status_code=400, detail="ID de usuario inválido (No es UUID)"
             )
 
+        perfil_ant = (
+            supabase.table("profiles")
+            .select("id, estado, rol, es_admin_raiz")
+            .eq("id", user_id)
+            .execute()
+        )
+        if perfil_ant.data:
+            _validar_proteccion_jerarquica_admin(
+                actor_id=admin_user.id,
+                target_id=user_id,
+                target_profile=perfil_ant.data[0],
+            )
+
         res = (
             supabase.table("profiles")
             .update({"estado": "RECHAZADO"})
@@ -469,9 +553,19 @@ def update_user_status(
             )
 
         perfil_ant = (
-            supabase.table("profiles").select("estado").eq("id", user_id).execute()
+            supabase.table("profiles")
+            .select("id, estado, rol, es_admin_raiz")
+            .eq("id", user_id)
+            .execute()
         )
         datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
+
+        if datos_anteriores:
+            _validar_proteccion_jerarquica_admin(
+                actor_id=admin_user.id,
+                target_id=user_id,
+                target_profile=datos_anteriores,
+            )
 
         status_update: dict = {"estado": req.estado}
         if req.estado == "APROBADO" and datos_anteriores and datos_anteriores.get("estado") == "PENDIENTE":
@@ -613,8 +707,33 @@ def update_user_details(
         if not update_data:
             return {"message": "Sin cambios"}
 
+        if "es_admin_raiz" in update_data:
+            raise HTTPException(
+                status_code=403,
+                detail="El atributo es_admin_raiz no puede modificarse desde la API.",
+            )
+
         perfil_ant = supabase.table("profiles").select("*").eq("id", user_id).execute()
         datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
+
+        if datos_anteriores:
+            _validar_proteccion_jerarquica_admin(
+                actor_id=admin_user.id,
+                target_id=user_id,
+                target_profile=datos_anteriores,
+                permitir_auto_edicion=True,
+            )
+            if is_root_admin(user_id, datos_anteriores):
+                if "rol" in update_data and update_data["rol"] != "ADMIN":
+                    raise HTTPException(
+                        status_code=403,
+                        detail="No se puede degradar el rol del Administrador Raíz.",
+                    )
+                if "estado" in update_data and update_data["estado"] != "APROBADO":
+                    raise HTTPException(
+                        status_code=403,
+                        detail="No se puede suspender ni restringir al Administrador Raíz.",
+                    )
 
         res = supabase.table("profiles").update(update_data).eq("id", user_id).execute()
         if not res.data:
@@ -667,6 +786,13 @@ def delete_user(
         perfil_ant = supabase.table("profiles").select("*").eq("id", user_id).execute()
         datos_anteriores = perfil_ant.data[0] if perfil_ant.data else None
 
+        if datos_anteriores:
+            _validar_proteccion_jerarquica_admin(
+                actor_id=admin_user.id,
+                target_id=user_id,
+                target_profile=datos_anteriores,
+            )
+
         # Eliminar el usuario en Supabase Auth
         # Esto debería disparar la eliminación en cascada si la base de datos está configurada así.
         # Si no, de todas formas lo borramos de Auth para revocar acceso.
@@ -718,8 +844,20 @@ def reset_user_password(
         except ValueError:
             raise HTTPException(status_code=400, detail="ID de usuario inválido")
 
-        # Prevenir que un ADMIN restablezca la clave de otro ADMIN (Tenant Security)
-        # EXCEPCIÓN: Superadmin puede resetear claves de cualquiera
+        target_profile = (
+            supabase.table("profiles")
+            .select("id, rol, estado, es_admin_raiz")
+            .eq("id", user_id)
+            .execute()
+        )
+        if target_profile.data:
+            _validar_proteccion_jerarquica_admin(
+                actor_id=admin_user.id,
+                target_id=user_id,
+                target_profile=target_profile.data[0],
+                permitir_auto_edicion=True,
+            )
+
         roles_res = (
             supabase.table("user_roles")
             .select("roles(nombre)")
@@ -731,21 +869,7 @@ def reset_user_password(
             if roles_res.data
             else []
         )
-        is_superadmin = "SUPERADMIN" in user_roles
-
-        target_profile = (
-            supabase.table("profiles").select("rol").eq("id", user_id).execute()
-        )
-        if (
-            target_profile.data
-            and target_profile.data[0].get("rol") == "ADMIN"
-            and admin_user.id != user_id
-            and not is_superadmin
-        ):
-            raise HTTPException(
-                status_code=403,
-                detail="No tienes permisos para restablecer la contraseña de otro Administrador.",
-            )
+        is_superadmin = is_root_admin(admin_user.id) or ("SUPERADMIN" in user_roles)
 
         new_password = req.new_password if req.new_password else "SRNC2026!"
 

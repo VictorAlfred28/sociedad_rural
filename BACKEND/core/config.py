@@ -32,6 +32,11 @@ EMAILS_EXCLUIDOS_MORA: frozenset = frozenset(
     e.strip().lower() for e in _raw_excluidos.split(",") if e.strip()
 )
 
+# Identificador UUID estable del Administrador Raíz (complementario a profiles.es_admin_raiz)
+ROOT_ADMIN_USER_ID: str = os.getenv(
+    "ROOT_ADMIN_USER_ID", "467290c0-3061-4bab-930b-791236a824f1"
+).strip().lower()
+
 # --- CONFIGURACIÓN DE OBSERVABILIDAD SEGURA ---
 ENV = os.getenv("ENV", "production").lower()
 IS_DEV = (ENV == "development")

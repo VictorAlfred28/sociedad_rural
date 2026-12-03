@@ -8,7 +8,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 
 from core.config import TZ_ARGENTINA, ESTADOS_ACTIVOS, EMAILS_EXCLUIDOS_MORA
 from core.database import supabase
-from core.security import get_current_admin, get_current_admin_optional, get_current_superadmin
+from core.security import (
+    get_current_admin,
+    get_current_admin_optional,
+    get_current_superadmin,
+    is_exempt_from_billing_restrictions,
+)
 from services.cron_manager import acquire_cron_lock, release_cron_lock
 from services.push_service import enviar_notificacion_push_inapp
 from services.whatsapp_service import enviar_whatsapp
@@ -111,12 +116,21 @@ def detectar_mora(
         # SOCIOs, COMERCIOs y EMPLEADOS COMERCIALES activos.
         query = (
             supabase.table("profiles")
-            .select("id, nombre_apellido, telefono, rol, email, es_empleado_comercial, activo_empleado")
+            .select(
+                "id, nombre_apellido, telefono, rol, email, "
+                "es_empleado_comercial, activo_empleado, es_admin_raiz, numero_socio"
+            )
             .in_("estado", list(ESTADOS_ACTIVOS))
         )
 
         socios_res = query.execute()
         todos = socios_res.data or []
+
+        # Excluir siempre Administrador Raíz y cuentas administrativas exentas (auto o manual)
+        todos = [
+            s for s in todos
+            if not is_exempt_from_billing_restrictions(s.get("id"), profile=s)
+        ]
 
         if not admin_user:
             # Incluir SOCIOs y EMPLEADOS COMERCIALES activos.
@@ -127,7 +141,10 @@ def detectar_mora(
                 or (s.get("es_empleado_comercial") and s.get("activo_empleado", True))
             ]
 
-        socios = [s for s in todos if s.get("email") not in EMAILS_EXCLUIDOS_MORA]
+        socios = [
+            s for s in todos
+            if str(s.get("email") or "").strip().lower() not in EMAILS_EXCLUIDOS_MORA
+        ]
 
         # Definir rango del mes para la consulta de pagos (Ajuste 1)
         fecha_inicio_mes = f"{anio_actual}-{mes_actual:02d}-01"
@@ -537,11 +554,16 @@ def cron_verificar_bloqueos(request: Request):
                 if dias_habiles >= 10:
                     socio_id = cuota["socio_id"]
                     
-                    perfil_res = supabase.table("profiles").select("estado, email").eq("id", socio_id).execute()
+                    perfil_res = (
+                        supabase.table("profiles")
+                        .select("id, estado, email, rol, es_admin_raiz, numero_socio")
+                        .eq("id", socio_id)
+                        .execute()
+                    )
                     if perfil_res.data:
                         perfil = perfil_res.data[0]
-                        if perfil.get("email") in EMAILS_EXCLUIDOS_MORA:
-                            continue  # Excluido de bloqueos automáticos
+                        if is_exempt_from_billing_restrictions(socio_id, profile=perfil):
+                            continue  # Excluido: Administrador Raíz, admin exento o EMAILS_EXCLUIDOS_MORA
                         # Si no está suspendido ya, lo suspendemos
                         if perfil.get("estado") != "SUSPENDIDO":
                             supabase.table("profiles").update({
@@ -613,12 +635,17 @@ def cron_notificar_mora(request: Request):
             if notif_res.data and len(notif_res.data) > 0:
                 continue  # Ya fue notificado
                 
-            perfil_res = supabase.table("profiles").select("nombre_apellido, telefono, estado, email").eq("id", socio_id).execute()
+            perfil_res = (
+                supabase.table("profiles")
+                .select("id, nombre_apellido, telefono, estado, email, rol, es_admin_raiz, numero_socio")
+                .eq("id", socio_id)
+                .execute()
+            )
             if not perfil_res.data:
                 continue
 
             perfil = perfil_res.data[0]
-            if perfil.get("email") in EMAILS_EXCLUIDOS_MORA:
+            if is_exempt_from_billing_restrictions(socio_id, profile=perfil):
                 continue
             if perfil.get("estado") in REMINDER_EXCLUIR_ESTADOS:
                 continue

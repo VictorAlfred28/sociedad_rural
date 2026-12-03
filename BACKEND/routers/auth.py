@@ -33,7 +33,7 @@ from core.config import (
 from core.database import supabase, supabase_anon
 from core.logging_utils import log_debug, log_secure
 from core.rate_limit import limiter
-from core.security import get_current_user
+from core.security import get_current_user, get_user_role_names, is_root_admin
 from core.validators import (
     normalize_social_url,
     normalize_whatsapp_number,
@@ -816,25 +816,38 @@ def login(
             )
 
         profile = profile_res.data[0]
+        user_roles_list = get_user_role_names(user.id)
+        es_raiz = is_root_admin(user.id, profile)
+        profile["user_roles"] = user_roles_list
+        profile["es_admin_raiz"] = es_raiz
 
-        # Bloqueo 1: Email no verificado
-        if not profile.get("email_verificado", False):
+        # Bloqueo 1: Email no verificado (mantiene seguridad; Admin Raíz siempre verificado)
+        if not es_raiz and not profile.get("email_verificado", False):
             raise HTTPException(
                 status_code=403,
                 detail="EMAIL_NO_VERIFICADO",
             )
 
         # Bloqueo 2: Estado pendiente/suspendido/rechazado
-        # Solo se permite ingresar si la cuenta está en un estado activo.
+        # Solo el Administrador Raíz está exento de bloqueos comerciales/de mora.
+        # Socios comunes y administradores secundarios suspendidos continúan bloqueados.
         if profile.get("estado") not in ESTADOS_ACTIVOS:
-            raise HTTPException(
-                status_code=403,
-                detail=f"CUENTA_{profile.get('estado')}",
-            )
+            if es_raiz:
+                logger.warning(
+                    "[AUTH][ROOT_ADMIN] Discrepancia detectada en estado=%s para Admin Raíz (%s); "
+                    "acceso concedido tras validación de credenciales reales.",
+                    profile.get("estado"),
+                    user.id,
+                )
+            else:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"CUENTA_{profile.get('estado')}",
+                )
 
         # Bloqueo 3 (FAMILIAR): propaga el estado bloqueante del titular.
         # Si el titular tiene un estado restringido, el familiar no puede acceder.
-        if profile.get("user_type") == "FAMILIAR" and profile.get("titular_id"):
+        if not es_raiz and profile.get("user_type") == "FAMILIAR" and profile.get("titular_id"):
             titular_res = (
                 supabase.table("profiles")
                 .select("id, nombre_apellido, estado")
@@ -854,27 +867,10 @@ def login(
         if password in default_passwords or profile.get("password_changed") is False:
             necesita_cambio_password = True
 
-        # Auditoría de Login para Administradores
-        roles_res = (
-            supabase.table("user_roles")
-            .select("roles(nombre)")
-            .eq("user_id", user.id)
-            .execute()
-        )
-        user_roles_list = []
-        if roles_res.data:
-            for item in roles_res.data:
-                role_obj = item.get("roles")
-                if isinstance(role_obj, dict):
-                    user_roles_list.append(role_obj.get("nombre"))
-                elif isinstance(role_obj, list) and len(role_obj) > 0:
-                    user_roles_list.append(role_obj[0].get("nombre"))
-
-        profile["user_roles"] = user_roles_list
-
         # Si es admin de algún tipo, registrar el acceso
         if (
-            profile.get("rol") == "ADMIN"
+            es_raiz
+            or profile.get("rol") == "ADMIN"
             or "SUPERADMIN" in user_roles_list
             or "ADMINISTRADOR" in user_roles_list
         ):
