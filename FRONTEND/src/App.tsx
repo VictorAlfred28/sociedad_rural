@@ -82,12 +82,29 @@ import IosPwaInstallBanner from './components/IosPwaInstallBanner';
 import { Toaster } from 'react-hot-toast';
 
 const ConditionalChatbot = () => {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated } = useAuth();
   const location = useLocation();
-  const publicRoutes = ['/login', '/registro', '/registro-paso-2', '/registro-exitoso', '/privacidad', '/eliminar-datos'];
+  const hiddenRoutes = [
+    '/admin',
+    '/login',
+    '/registro',
+    '/registro-paso-2',
+    '/registro-exitoso',
+    '/valida-socio',
+    '/qr-valida',
+    '/verificar-email',
+    '/privacidad',
+    '/eliminar-datos',
+  ];
 
-  if (!isAuthenticated || publicRoutes.includes(location.pathname)) return null;
-  if (user?.rol === 'ADMIN') return null;
+  if (!isAuthenticated) return null;
+  if (
+    hiddenRoutes.some(
+      (route) => location.pathname === route || location.pathname.startsWith(`${route}/`)
+    )
+  ) {
+    return null;
+  }
 
   return <Chatbot />;
 };

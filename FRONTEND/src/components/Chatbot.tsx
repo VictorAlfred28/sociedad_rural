@@ -39,7 +39,139 @@ export const Chatbot: React.FC = () => {
     const [selectedImage, setSelectedImage] = useState<{ url: string, path: string } | null>(null);
     const [isUploadingImage, setIsUploadingImage] = useState(false);
     const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
-    const { token } = useAuth();
+    const { token, user } = useAuth();
+    const isAdminUser = user?.rol === 'ADMIN';
+    const visibleOptions = isAdminUser
+        ? PREDEFINED_OPTIONS.filter((option) => !option.isSoporte)
+        : PREDEFINED_OPTIONS;
+
+    // Posición persistida de la burbuja flotante con imán a bordes laterales
+    const FAB_SIZE = 64;
+    const EDGE_MARGIN = 16;
+    const MIN_BOTTOM = 96;
+    const TOP_SAFE_MARGIN = 76;
+    const STORAGE_KEY = 'sapucai_fab_pos_v1';
+
+    const clampBottom = (value: number) => {
+        if (typeof window === 'undefined') return 112;
+        const maxBottom = Math.max(MIN_BOTTOM, window.innerHeight - FAB_SIZE - TOP_SAFE_MARGIN);
+        return Math.min(Math.max(value, MIN_BOTTOM), maxBottom);
+    };
+
+    const [fabPos, setFabPos] = useState<{ side: 'left' | 'right'; bottom: number }>(() => {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if ((parsed?.side === 'left' || parsed?.side === 'right') && typeof parsed?.bottom === 'number') {
+                    return { side: parsed.side, bottom: clampBottom(parsed.bottom) };
+                }
+            }
+        } catch {
+            // Ignorar storage bloqueado
+        }
+        return { side: 'right', bottom: 112 };
+    });
+
+    const [dragCoords, setDragCoords] = useState<{ x: number; y: number } | null>(null);
+    const dragStateRef = useRef<{
+        pointerId: number;
+        startX: number;
+        startY: number;
+        originLeft: number;
+        originTop: number;
+        moved: boolean;
+    } | null>(null);
+    const suppressNextClickRef = useRef(false);
+
+    useEffect(() => {
+        const handleResize = () => {
+            setFabPos((prev) => ({ ...prev, bottom: clampBottom(prev.bottom) }));
+        };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        const rect = e.currentTarget.getBoundingClientRect();
+        dragStateRef.current = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            originLeft: rect.left,
+            originTop: rect.top,
+            moved: false,
+        };
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+            // Algunos WebViews antiguos no soportan setPointerCapture
+        }
+    };
+
+    const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+        const st = dragStateRef.current;
+        if (!st || st.pointerId !== e.pointerId) return;
+
+        const dx = e.clientX - st.startX;
+        const dy = e.clientY - st.startY;
+        if (!st.moved && Math.hypot(dx, dy) < 8) return;
+
+        st.moved = true;
+        const maxX = Math.max(EDGE_MARGIN, window.innerWidth - FAB_SIZE - EDGE_MARGIN);
+        const maxY = Math.max(TOP_SAFE_MARGIN, window.innerHeight - FAB_SIZE - MIN_BOTTOM);
+        const nextX = Math.min(Math.max(st.originLeft + dx, EDGE_MARGIN), maxX);
+        const nextY = Math.min(Math.max(st.originTop + dy, TOP_SAFE_MARGIN), maxY);
+        setDragCoords({ x: nextX, y: nextY });
+    };
+
+    const finalizeFabDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+        const st = dragStateRef.current;
+        if (!st || st.pointerId !== e.pointerId) return;
+        dragStateRef.current = null;
+        try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+        } catch {
+            // Ignorar
+        }
+
+        if (!st.moved) {
+            setDragCoords(null);
+            return;
+        }
+
+        suppressNextClickRef.current = true;
+        setTimeout(() => {
+            suppressNextClickRef.current = false;
+        }, 120);
+
+        const maxX = Math.max(EDGE_MARGIN, window.innerWidth - FAB_SIZE - EDGE_MARGIN);
+        const maxY = Math.max(TOP_SAFE_MARGIN, window.innerHeight - FAB_SIZE - MIN_BOTTOM);
+        const finalX = Math.min(Math.max(st.originLeft + (e.clientX - st.startX), EDGE_MARGIN), maxX);
+        const finalY = Math.min(Math.max(st.originTop + (e.clientY - st.startY), TOP_SAFE_MARGIN), maxY);
+
+        const snappedSide: 'left' | 'right' =
+            finalX + FAB_SIZE / 2 < window.innerWidth / 2 ? 'left' : 'right';
+        const snappedBottom = clampBottom(window.innerHeight - finalY - FAB_SIZE);
+
+        const nextPos = { side: snappedSide, bottom: snappedBottom };
+        setFabPos(nextPos);
+        setDragCoords(null);
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPos));
+        } catch {
+            // Ignorar storage bloqueado
+        }
+    };
+
+    const handleFabClick = () => {
+        if (suppressNextClickRef.current) return;
+        setIsOpen((prev) => !prev);
+    };
+
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -81,6 +213,7 @@ export const Chatbot: React.FC = () => {
         }
         
         if (option.isSoporte) {
+            if (isAdminUser) return;
             const userMsg: Message = {
                 id: Date.now().toString(),
                 text: option.label,
@@ -252,16 +385,28 @@ export const Chatbot: React.FC = () => {
     };
 
     return (
-        <div className="fixed bottom-28 right-6 z-50 flex flex-col items-end pointer-events-none">
-            <div className="pointer-events-auto flex flex-col items-end">
-                <AnimatePresence>
-                    {isOpen && (
-                        <motion.div
-                            initial={{ opacity: 0, y: 20, scale: 0.9, originX: 1, originY: 1 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 20, scale: 0.9 }}
-                            className="mb-4 w-[360px] max-w-[90vw] h-[550px] bg-[#f4eedd] dark:bg-stone-900 rounded-[2.5rem] shadow-[0_20px_50px_rgba(36,91,49,0.15)] border border-stone-200/50 dark:border-stone-700/50 flex flex-col overflow-hidden"
-                        >
+        <>
+            {/* Ventana del Chat (posicionamiento inteligente y responsivo según lado de la burbuja) */}
+            <div
+                className={`fixed bottom-28 z-50 pointer-events-none flex flex-col ${
+                    fabPos.side === 'left' ? 'left-4 sm:left-6 items-start' : 'right-4 sm:right-6 items-end'
+                }`}
+            >
+                <div className="pointer-events-auto">
+                    <AnimatePresence>
+                        {isOpen && (
+                            <motion.div
+                                initial={{
+                                    opacity: 0,
+                                    y: 20,
+                                    scale: 0.92,
+                                    originX: fabPos.side === 'left' ? 0 : 1,
+                                    originY: 1,
+                                }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{ opacity: 0, y: 20, scale: 0.92 }}
+                                className="mb-3 w-[360px] max-w-[calc(100vw-2rem)] h-[550px] max-h-[calc(100dvh-10rem)] bg-[#f4eedd] dark:bg-stone-900 rounded-[2.5rem] shadow-[0_20px_50px_rgba(36,91,49,0.18)] border border-stone-200/50 dark:border-stone-700/50 flex flex-col overflow-hidden"
+                            >
                             {/* Header */}
                             <div className="bg-[#245b31] p-6 flex items-center justify-between text-white relative overflow-hidden">
                                 {/* Ornamento botánico sutil en el fondo del header */}
@@ -373,7 +518,7 @@ export const Chatbot: React.FC = () => {
                             {/* Tags / Quick Actions */}
                             <div className="px-4 py-3 border-t border-stone-200/40 dark:border-stone-700/40 bg-white/50 dark:bg-stone-800/50 backdrop-blur-sm overflow-x-auto scrollbar-hide">
                                 <div className="flex gap-2">
-                                    {PREDEFINED_OPTIONS.map((option) => (
+                                    {visibleOptions.map((option) => (
                                         <button
                                             key={option.id}
                                             onClick={() => handleOptionClick(option)}
@@ -452,44 +597,58 @@ export const Chatbot: React.FC = () => {
                                     <div className="h-[1px] w-4 bg-stone-300" />
                                 </div>
                             </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-
-                <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setIsOpen(!isOpen)}
-                    className={`size-16 rounded-[1.8rem] shadow-2xl flex items-center justify-center transition-all duration-500 border-4 ${isOpen
-                        ? 'bg-white border-[#245b31] text-[#245b31]'
-                        : 'bg-[#245b31] border-white text-white'
-                        }`}
-                >
-                    <AnimatePresence mode="wait">
-                        {isOpen ? (
-                            <motion.div
-                                key="close"
-                                initial={{ rotate: -90, opacity: 0 }}
-                                animate={{ rotate: 0, opacity: 1 }}
-                                exit={{ rotate: 90, opacity: 0 }}
-                            >
-                                <X size={24} />
-                            </motion.div>
-                        ) : (
-                            <motion.div
-                                key="avatar"
-                                initial={{ scale: 0, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                exit={{ scale: 0, opacity: 0 }}
-                                className="w-full h-full relative p-0.5"
-                            >
-                                <img src={avatarImg} alt="Vaca" className="w-full h-full object-cover rounded-[1.4rem]" />
-                                <div className="absolute -top-1 -right-1 bg-red-500 size-4 rounded-full border-2 border-white animate-bounce" />
                             </motion.div>
                         )}
                     </AnimatePresence>
-                </motion.button>
+                </div>
             </div>
-        </div>
+
+            {/* Burbuja flotante arrastrable con imán a bordes laterales (se oculta al abrir el chat para no tapar el botón Enviar) */}
+            <AnimatePresence>
+                {!isOpen && (
+                    <motion.button
+                        key="sapucai-fab"
+                        type="button"
+                        initial={{ scale: 0.7, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.7, opacity: 0 }}
+                        whileHover={dragCoords ? undefined : { scale: 1.05 }}
+                        whileTap={dragCoords ? undefined : { scale: 0.95 }}
+                        onPointerDown={handleFabPointerDown}
+                        onPointerMove={handleFabPointerMove}
+                        onPointerUp={finalizeFabDrag}
+                        onPointerCancel={finalizeFabDrag}
+                        onClick={handleFabClick}
+                        aria-label="Abrir asistente SapucAI (arrastrable)"
+                        title="SapucAI — Arrastrá para mover"
+                        style={
+                            dragCoords
+                                ? {
+                                      left: `${dragCoords.x}px`,
+                                      top: `${dragCoords.y}px`,
+                                      touchAction: 'none',
+                                  }
+                                : {
+                                      bottom: `${fabPos.bottom}px`,
+                                      ...(fabPos.side === 'left'
+                                          ? { left: `${EDGE_MARGIN}px` }
+                                          : { right: `${EDGE_MARGIN}px` }),
+                                      touchAction: 'none',
+                                  }
+                        }
+                        className={`fixed z-50 size-16 rounded-[1.8rem] shadow-2xl flex items-center justify-center border-4 select-none bg-[#245b31] border-white text-white ${
+                            dragCoords
+                                ? 'cursor-grabbing scale-105 shadow-[0_16px_36px_rgba(36,91,49,0.35)]'
+                                : 'cursor-grab transition-[left,right,bottom] duration-300 ease-out'
+                        }`}
+                    >
+                        <div className="w-full h-full relative p-0.5 pointer-events-none">
+                            <img src={avatarImg} alt="SapucAI" draggable={false} className="w-full h-full object-cover rounded-[1.4rem]" />
+                            <div className="absolute -top-1 -right-1 bg-red-500 size-4 rounded-full border-2 border-white animate-bounce" />
+                        </div>
+                    </motion.button>
+                )}
+            </AnimatePresence>
+        </>
     );
 };
