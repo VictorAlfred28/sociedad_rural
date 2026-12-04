@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import logo from '../assets/logo.jpg';
+import logo from '../assets/logo.webp';
 
 const API = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 

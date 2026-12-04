@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 import { PublicacionInstitucion } from '../types/institucionContenido';
 import { fetchPublicacionPublicaDetalle } from '../services/institucionContenidoApi';
 

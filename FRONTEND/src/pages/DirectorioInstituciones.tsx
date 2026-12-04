@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import BottomNav from '../components/BottomNav';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 import { usePlatform } from '../hooks/usePlatform';
 import { InstitucionPerfilCompleto } from '../types/institucionContenido';
 import { fetchDirectorioInstituciones } from '../services/institucionContenidoApi';

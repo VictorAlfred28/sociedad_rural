@@ -132,7 +132,7 @@ async def chat_with_assistant(
 
 @router.post("/api/chatbot/soporte")
 @limiter.limit("2/minute")
-async def create_chatbot_soporte_ticket(
+def create_chatbot_soporte_ticket(
     request: Request,
     data: ChatbotSoporteRequest,
     current_user=Depends(get_current_user)

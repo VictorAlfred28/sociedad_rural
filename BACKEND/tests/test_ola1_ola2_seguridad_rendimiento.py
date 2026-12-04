@@ -1,0 +1,127 @@
+"""Pruebas unitarias de Ola 1 (Seguridad) y Ola 2 (Rendimiento) en el Backend FastAPI."""
+
+from __future__ import annotations
+
+import inspect
+import logging
+import os
+import sys
+import types
+from unittest.mock import MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
+
+os.environ.setdefault("SUPABASE_URL", "https://dummy.supabase.co")
+os.environ.setdefault(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.dummy",
+)
+os.environ.setdefault(
+    "SUPABASE_ANON_KEY",
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiJ9.dummy",
+)
+
+
+def _ensure_optional_deps_importable():
+    try:
+        from supabase import create_client  # noqa: F401
+    except ImportError:
+        fake_sb = types.ModuleType("supabase")
+        fake_sb.create_client = lambda *a, **kw: MagicMock()
+        fake_sb.Client = MagicMock
+        fake_sb.ClientOptions = lambda *a, **kw: MagicMock()
+        sys.modules["supabase"] = fake_sb
+
+    try:
+        import firebase_admin  # noqa: F401
+    except ImportError:
+        fake_fb = types.ModuleType("firebase_admin")
+        fake_fb.get_app = MagicMock(side_effect=ValueError("no app"))
+        fake_fb.initialize_app = MagicMock()
+        fake_fb.credentials = MagicMock()
+        fake_fb.messaging = MagicMock()
+        sys.modules["firebase_admin"] = fake_fb
+        sys.modules["firebase_admin.credentials"] = fake_fb.credentials
+        sys.modules["firebase_admin.messaging"] = fake_fb.messaging
+
+
+_ensure_optional_deps_importable()
+
+import main  # noqa: E402
+from routers import chat, qr  # noqa: E402
+
+
+def test_security_headers_present():
+    fake_exec = MagicMock()
+    fake_exec.data = []
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.order.return_value.execute.return_value = fake_exec
+
+    client = TestClient(main.app)
+    with patch("routers.ofertas.supabase.table", return_value=fake_table):
+        res = client.get("/api/ofertas/publicas")
+    assert res.status_code == 200
+    assert res.headers.get("x-content-type-options") == "nosniff"
+    assert res.headers.get("x-frame-options") == "DENY"
+    assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+
+def test_gzip_middleware_registered_and_compresses():
+    middleware_classes = [m.cls.__name__ for m in main.app.user_middleware]
+    assert "GZipMiddleware" in middleware_classes
+
+    fake_exec = MagicMock()
+    fake_exec.data = [
+        {
+            "id": f"of-{i}",
+            "titulo": "Promoción agropecuaria de prueba " * 4,
+            "descripcion": "Beneficio exclusivo para socios activos " * 4,
+            "comercio": {"nombre_apellido": "Veterinaria Norte", "municipio": "Corrientes", "rubro": "Veterinaria", "rol": "COMERCIO"},
+        }
+        for i in range(15)
+    ]
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.order.return_value.execute.return_value = fake_exec
+
+    client = TestClient(main.app)
+    with patch("routers.ofertas.supabase.table", return_value=fake_table):
+        res = client.get("/api/ofertas/publicas", headers={"Accept-Encoding": "gzip"})
+    assert res.status_code == 200
+    assert res.headers.get("content-encoding") == "gzip"
+    assert len(res.json()["ofertas"]) == 15
+
+
+def test_qr_validar_does_not_leak_authorization_header(caplog):
+    secret_jwt = "Bearer SUPER_SECRET_JWT_TOKEN_SHOULD_NOT_BE_LOGGED"
+    fake_exec = MagicMock()
+    fake_exec.data = []
+    fake_query = MagicMock()
+    fake_query.select.return_value.eq.return_value.execute.return_value = fake_exec
+
+    client = TestClient(main.app)
+    with caplog.at_level(logging.DEBUG), patch("routers.qr.supabase.table", return_value=fake_query):
+        res = client.post(
+            "/api/qr/validar",
+            json={"token": "00000000-0000-0000-0000-000000000000"},
+            headers={"Authorization": secret_jwt},
+        )
+
+    assert res.status_code == 404
+    for record in caplog.records:
+        assert "SUPER_SECRET_JWT_TOKEN_SHOULD_NOT_BE_LOGGED" not in record.getMessage()
+
+
+def test_qr_validar_empty_token_returns_400():
+    client = TestClient(main.app)
+    res = client.post("/api/qr/validar", json={"token": "   "})
+    assert res.status_code == 400
+    assert "Falta el token" in res.json().get("detail", "")
+
+
+def test_sync_handlers_do_not_block_event_loop():
+    assert not inspect.iscoroutinefunction(qr.validar_qr_dinamico)
+    assert not inspect.iscoroutinefunction(chat.create_chatbot_soporte_ticket)

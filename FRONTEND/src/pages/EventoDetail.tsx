@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import paisaje from '../assets/paisaje.png';
-import logoSrnc from '../assets/logo.jpg';
+import paisaje from '../assets/paisaje.webp';
+import logoSrnc from '../assets/logo.webp';
 
 interface EventoDetailData {
     id: string;

@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import BottomNav from '../components/BottomNav';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 
 export default function Preferencias() {
     const { theme, toggleTheme } = useTheme();

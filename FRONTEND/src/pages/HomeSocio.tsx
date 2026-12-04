@@ -7,7 +7,9 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import CoeHomeBanner from '../components/coe/CoeHomeBanner';
 import { motion } from 'framer-motion';
 import { useRef, useState, useEffect } from 'react';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
+
+const CLIMA_CACHE_TTL_MS = 25 * 60 * 1000; // 25 minutos
 
 export default function HomeSocio() {
   const { user } = useAuth();
@@ -15,9 +17,30 @@ export default function HomeSocio() {
   const [clima, setClima] = useState<{ temp: number; desc: string; icon: string } | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchClima = async () => {
       try {
         const municipioName = user?.municipio || 'Corrientes';
+        const cacheKey = `srnc_clima_v1:${municipioName.trim().toLowerCase()}`;
+
+        try {
+          const cachedRaw = sessionStorage.getItem(cacheKey);
+          if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw);
+            if (
+              cached &&
+              typeof cached.ts === 'number' &&
+              Date.now() - cached.ts < CLIMA_CACHE_TTL_MS &&
+              cached.data
+            ) {
+              if (!cancelled) setClima(cached.data);
+              return;
+            }
+          }
+        } catch {
+          // sessionStorage puede estar restringido en algunos WebViews; continuar sin caché
+        }
+
         const query = `${municipioName}, Corrientes, Argentina`;
         const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=es&format=json`);
         const geoData = await geoRes.json();
@@ -46,12 +69,22 @@ export default function HomeSocio() {
         else if (code >= 80 && code <= 82) icon = '🌦️';
         else if (code >= 95) icon = '⛈️';
 
-        setClima({ temp, desc: shortName, icon });
+        const climaData = { temp, desc: shortName, icon };
+        if (!cancelled) setClima(climaData);
+
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ ts: Date.now(), data: climaData }));
+        } catch {
+          // Ignorar errores de cuota/privacidad de sessionStorage
+        }
       } catch (error) {
         console.error("Error fetching weather:", error);
       }
     };
     fetchClima();
+    return () => {
+      cancelled = true;
+    };
   }, [user?.municipio]);
 
   return (

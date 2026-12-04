@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import logo from '../assets/logo.jpg'; // Asegurando que exista el logo
+import logo from '../assets/logo.webp'; // Asegurando que exista el logo
 
 interface SocioValidado {
   valido: boolean;

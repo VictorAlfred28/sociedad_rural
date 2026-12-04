@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 import BottomNav from '../components/BottomNav';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import logo from '../assets/logo.jpg';
-import mapaCorrientes from '../assets/mapa_corrientes.png';
+import logo from '../assets/logo.webp';
+import mapaCorrientes from '../assets/mapa_corrientes.webp';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function CarnetDigital() {

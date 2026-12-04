@@ -6,7 +6,7 @@ import BlurImage from '../components/BlurImage';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 import { RUBROS_COMERCIO, RUBRO_ICON, RUBRO_COLOR, RUBRO_LABEL } from '../types/comercio';
 import { useOfertas, useComercios, useMunicipios, useProfesionales } from '../hooks/usePromotions';
 import ProfesionalDetalleModal from '../components/profesionales/ProfesionalDetalleModal';

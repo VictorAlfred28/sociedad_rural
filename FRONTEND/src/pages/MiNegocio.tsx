@@ -3,13 +3,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import BottomNav from '../components/BottomNav';
 import { useAuth } from '../context/AuthContext';
-import { Html5Qrcode } from 'html5-qrcode';
+import type { Html5Qrcode } from 'html5-qrcode';
 import { Capacitor } from '@capacitor/core';
 import GestionDependientes from '../components/GestionDependientes';
 import NotificationBell from '../components/NotificationBell';
 import ComercioAnalytics from '../components/ComercioAnalytics';
 import { compressImage, validateImageFile } from '../utils/compressImage';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 
 // Normalización visual de URLs en el frontend.
 // Agrega https:// si el usuario omite el protocolo, para mejorar la UX.
@@ -513,6 +513,7 @@ const startScanner = async () => {
             setShowScanner(true);
             setTimeout(async () => {
                 try {
+                    const { Html5Qrcode } = await import('html5-qrcode');
                     const scanner = new Html5Qrcode('qr-reader');
                     scannerRef.current = scanner;
                     setIsScanning(true);

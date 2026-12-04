@@ -5,7 +5,7 @@ import { useTheme } from '../context/ThemeContext';
 import BottomNav from '../components/BottomNav';
 import GestionDependientes from '../components/GestionDependientes';
 import { motion } from 'framer-motion';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 import { sanitizePhone } from '../utils/validations';
 
 export default function Perfil() {

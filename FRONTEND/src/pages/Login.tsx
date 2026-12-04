@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { PasswordInput } from '../components/ui/PasswordInput';
-import logo from '../assets/logo.jpg';
+import logo from '../assets/logo.webp';
 
 export default function Login() {
   const navigate = useNavigate();

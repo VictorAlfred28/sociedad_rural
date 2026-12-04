@@ -76,7 +76,9 @@ const AdminRoute = ({ children, roles = ['ADMIN'] }: { children: React.ReactElem
   return children;
 };
 
-import { Chatbot } from './components/Chatbot';
+const Chatbot = React.lazy(() =>
+  import('./components/Chatbot').then((m) => ({ default: m.Chatbot }))
+);
 import { CapacitorUI } from './components/CapacitorUI';
 import IosPwaInstallBanner from './components/IosPwaInstallBanner';
 import { Toaster } from 'react-hot-toast';
@@ -106,7 +108,11 @@ const ConditionalChatbot = () => {
     return null;
   }
 
-  return <Chatbot />;
+  return (
+    <Suspense fallback={null}>
+      <Chatbot />
+    </Suspense>
+  );
 };
 
 export default function App() {

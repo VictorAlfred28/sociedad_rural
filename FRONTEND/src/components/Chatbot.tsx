@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MessageSquare, X, Send, User, ChevronRight, Info, Calendar, CreditCard, Gift, Loader2, Image as ImageIcon, Paperclip, Trash2, Copy, Check, Languages } from 'lucide-react';
-import avatarImg from '../assets/vaquita.png';
+import avatarImg from '../assets/vaquita.webp';
 import { useAuth } from '../context/AuthContext';
 
 interface Message {
@@ -416,7 +416,7 @@ export const Chatbot: React.FC = () => {
                                 
                                 <div className="flex items-center gap-3 relative z-10">
                                     <div className="size-11 rounded-2xl bg-white/20 p-0.5 backdrop-blur-md border border-white/30 overflow-hidden shadow-inner">
-                                        <img src={avatarImg} alt="SapucAI" className="w-full h-full object-cover rounded-xl" />
+                                        <img src={avatarImg} alt="SapucAI" loading="lazy" decoding="async" className="w-full h-full object-cover rounded-xl" />
                                     </div>
                                     <div>
                                         <h3 className="font-black text-xl tracking-tighter uppercase italic leading-none font-display">SapucAI</h3>
@@ -643,7 +643,7 @@ export const Chatbot: React.FC = () => {
                         }`}
                     >
                         <div className="w-full h-full relative p-0.5 pointer-events-none">
-                            <img src={avatarImg} alt="SapucAI" draggable={false} className="w-full h-full object-cover rounded-[1.4rem]" />
+                            <img src={avatarImg} alt="SapucAI" draggable={false} loading="lazy" decoding="async" className="w-full h-full object-cover rounded-[1.4rem]" />
                             <div className="absolute -top-1 -right-1 bg-red-500 size-4 rounded-full border-2 border-white animate-bounce" />
                         </div>
                     </motion.button>

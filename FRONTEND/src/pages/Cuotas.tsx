@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { AppLauncher } from '@capacitor/app-launcher';
 import BottomNav from '../components/BottomNav';
 import { useAuth } from '../context/AuthContext';
-import paisaje from '../assets/paisaje.png';
+import paisaje from '../assets/paisaje.webp';
 
 interface Pago {
   id: string;
