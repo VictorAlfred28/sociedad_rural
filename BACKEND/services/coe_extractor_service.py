@@ -80,6 +80,23 @@ _HTTP_HEADERS = {
 }
 
 
+# Alias exactos conocidos para perfiles de socios -> clave normalizada de Municipio SRNC.
+# Cero coincidencia por subcadena para evitar falsos positivos con otros municipios provinciales.
+ALIAS_MUNICIPIO_SRNC: Dict[str, str] = {
+    "corrientes": "capital",
+    "corrientes capital": "capital",
+    "ciudad de corrientes": "capital",
+    "san juan de vera de las siete corrientes": "capital",
+    "santa ana de los guacaras": "santa ana",
+    "paso de la patria corrientes": "paso de la patria",
+    "san cosme corrientes": "san cosme",
+    "itati corrientes": "itati",
+    "riachuelo corrientes": "riachuelo",
+    "ramada paso corrientes": "ramada paso",
+    "el sombrero corrientes": "el sombrero",
+}
+
+
 def normalizar_clave_geo(texto: str) -> str:
     """Normaliza un nombre geográfico (sin tildes, minúsculas, espacios colapsados)."""
     if not texto:
@@ -87,6 +104,18 @@ def normalizar_clave_geo(texto: str) -> str:
     decomposed = unicodedata.normalize("NFD", str(texto))
     sin_tildes = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
     return re.sub(r"\s+", " ", sin_tildes).strip().lower()
+
+
+def normalizar_municipio_srnc_usuario(texto: Optional[str]) -> str:
+    """
+    Normaliza el municipio cargado en el perfil de un socio resolviendo alias
+    exactos conocidos de la cobertura SRNC (ej. 'Corrientes Capital' -> 'capital').
+    Otros municipios (ej. 'Goya', 'Mercedes') se devuelven normalizados sin alteración.
+    """
+    clave = normalizar_clave_geo(texto or "")
+    if not clave:
+        return ""
+    return ALIAS_MUNICIPIO_SRNC.get(clave, clave)
 
 
 def _limpiar_html(fragmento: str) -> str:

@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import NotificationBell from '../components/NotificationBell';
 import SocioHomeContent from '../components/SocioHomeContent';
 import ErrorBoundary from '../components/ErrorBoundary';
+import CoeHomeBanner from '../components/coe/CoeHomeBanner';
 import { motion } from 'framer-motion';
 import { useRef, useState, useEffect } from 'react';
 import paisaje from '../assets/paisaje.png';
@@ -214,6 +215,10 @@ export default function HomeSocio() {
 
         {/* Contenido de tarjetas sobre el paisaje */}
         <div className="relative z-10 px-4 pt-4 pb-28">
+
+          <ErrorBoundary context="CoeHomeBanner" fallback={null}>
+            <CoeHomeBanner />
+          </ErrorBoundary>
 
           <motion.p
             initial={{ opacity: 0, y: 5 }}

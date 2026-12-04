@@ -21,9 +21,9 @@ import os
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
-from core.config import TZ_ARGENTINA
+from core.config import ESTADOS_ACTIVOS, TZ_ARGENTINA
 from core.database import supabase
-from services.coe_extractor_service import normalizar_clave_geo
+from services.coe_extractor_service import normalizar_clave_geo, normalizar_municipio_srnc_usuario
 from services.push_service import enviar_notificacion_push_inapp
 from services.whatsapp_service import enviar_whatsapp
 
@@ -354,10 +354,12 @@ def despachar_push_alerta(alerta: Dict[str, Any], config: Dict[str, Any]) -> Dic
     claves_objetivo = {normalizar_clave_geo(m) for m in municipios_objetivo if m}
 
     try:
+        # Alertas climáticas críticas alcanzan a perfiles en ESTADOS_ACTIVOS (APROBADO y RESTRINGIDO),
+        # manteniendo excluidos a PENDIENTE, SUSPENDIDO y RECHAZADO.
         res_users = (
             supabase.table("profiles")
-            .select("id, municipio, rol")
-            .eq("estado", "APROBADO")
+            .select("id, municipio, rol, estado")
+            .in_("estado", list(ESTADOS_ACTIVOS))
             .execute()
         )
         usuarios = res_users.data or []
@@ -380,7 +382,8 @@ def despachar_push_alerta(alerta: Dict[str, Any], config: Dict[str, Any]) -> Dic
 
         mun_usuario = (u.get("municipio") or "").strip()
         if solo_srnc:
-            if not mun_usuario or normalizar_clave_geo(mun_usuario) not in claves_objetivo:
+            clave_mun = normalizar_municipio_srnc_usuario(mun_usuario)
+            if not clave_mun or clave_mun not in claves_objetivo:
                 continue
 
         # 1. Reservar ANTES de enviar (protegido por índice único uq_coe_notif_push_socio_activo)

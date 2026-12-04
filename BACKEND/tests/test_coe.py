@@ -94,7 +94,11 @@ class _FakeQuery:
         return self
 
     def eq(self, col, val):
-        self._filters.append((col, val))
+        self._filters.append(("eq", col, val))
+        return self
+
+    def in_(self, col, vals):
+        self._filters.append(("in", col, list(vals)))
         return self
 
     def order(self, col, desc=False):
@@ -107,7 +111,12 @@ class _FakeQuery:
         return self
 
     def _matches(self, row):
-        return all(row.get(c) == v for c, v in self._filters)
+        for op, c, v in self._filters:
+            if op == "eq" and row.get(c) != v:
+                return False
+            if op == "in" and row.get(c) not in v:
+                return False
+        return True
 
     def execute(self):
         rows = self._store.setdefault(self._table, [])
@@ -785,3 +794,61 @@ def test_apscheduler_sin_jobs_coe_make_unico_disparador():
     job_ids = [j.id for j in main.scheduler.get_jobs()]
     assert not any("coe" in jid.lower() for jid in job_ids)
     assert len(job_ids) == 5
+
+
+def test_alias_municipios_y_socios_restringidos_en_push_coe():
+    """
+    Verifica:
+    1) Alias exactos de municipios SRNC ('Corrientes', 'Corrientes Capital', 'Santa Ana de los Guácaras')
+       sin falsos positivos en otros municipios ('Goya', 'Corrientes Norte').
+    2) Socios en estado RESTRINGIDO reciben alertas climáticas críticas COE junto con APROBADO,
+       mientras SUSPENDIDO / PENDIENTE / RECHAZADO continúan excluidos.
+    """
+    from services.coe_extractor_service import normalizar_municipio_srnc_usuario
+    import services.coe_notifier_service as coe_notif
+
+    assert normalizar_municipio_srnc_usuario("Corrientes") == "capital"
+    assert normalizar_municipio_srnc_usuario("Corrientes Capital") == "capital"
+    assert normalizar_municipio_srnc_usuario("Ciudad de Corrientes") == "capital"
+    assert normalizar_municipio_srnc_usuario("Santa Ana de los Guácaras") == "santa ana"
+    assert normalizar_municipio_srnc_usuario("Goya") == "goya"
+    assert normalizar_municipio_srnc_usuario("Corrientes Norte") == "corrientes norte"
+    assert normalizar_municipio_srnc_usuario("") == ""
+
+    fake_sb = _FakeSupabase({
+        "profiles": [
+            {"id": "u-aprobado-alias", "municipio": "Corrientes Capital", "rol": "SOCIO", "estado": "APROBADO"},
+            {"id": "u-restringido", "municipio": "Santa Ana de los Guácaras", "rol": "SOCIO", "estado": "RESTRINGIDO"},
+            {"id": "u-suspendido", "municipio": "Capital", "rol": "SOCIO", "estado": "SUSPENDIDO"},
+            {"id": "u-pendiente", "municipio": "Capital", "rol": "SOCIO", "estado": "PENDIENTE"},
+            {"id": "u-fuera-zona", "municipio": "Goya", "rol": "SOCIO", "estado": "APROBADO"},
+        ],
+        "coe_notificaciones_log": [],
+    })
+    alerta = {
+        "id": "alerta-critica-1",
+        "codigo_oficial": "2026-0999-CP",
+        "version": 1,
+        "nivel": "roja",
+        "nivel_label": "Alerta Roja",
+        "fenomeno": "Tormentas severas",
+        "municipios_srnc_afectados": ["Capital", "Riachuelo", "Santa Ana"],
+        "departamentos_afectados": ["Capital", "San Cosme"],
+        "vigencia_texto": "Vigente hoy",
+    }
+    config = {"activo": True, "solo_push_zona_srnc": True}
+    enviados_ids = []
+
+    def _fake_push(usuario_id, **_kwargs):
+        enviados_ids.append(usuario_id)
+
+    with (
+        patch.dict(os.environ, {"COE_INTEGRATION_ENABLED": "true"}),
+        patch.object(coe_notif, "supabase", fake_sb),
+        patch.object(coe_notif, "enviar_notificacion_push_inapp", side_effect=_fake_push),
+    ):
+        res = coe_notif.despachar_push_alerta(alerta, config)
+
+    assert res["enviados"] == 2
+    assert set(enviados_ids) == {"u-aprobado-alias", "u-restringido"}
+
