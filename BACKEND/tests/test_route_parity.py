@@ -24,6 +24,7 @@ EXPECTED_ROUTES = sorted([
     ("POST", "/api/register"),
     ("POST", "/api/register/comercio"),
     ("POST", "/api/login"),
+    ("POST", "/api/refresh"),
     ("GET", "/api/verificar-email"),
     ("POST", "/api/reenviar-verificacion"),
     ("GET", "/api/municipios"),

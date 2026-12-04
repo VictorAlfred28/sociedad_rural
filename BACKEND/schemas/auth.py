@@ -39,3 +39,7 @@ class ResetPasswordRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     new_password: str
+
+
+class RefreshSessionRequest(BaseModel):
+    refresh_token: str

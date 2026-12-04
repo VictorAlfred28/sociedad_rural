@@ -125,3 +125,100 @@ def test_qr_validar_empty_token_returns_400():
 def test_sync_handlers_do_not_block_event_loop():
     assert not inspect.iscoroutinefunction(qr.validar_qr_dinamico)
     assert not inspect.iscoroutinefunction(chat.create_chatbot_soporte_ticket)
+
+
+def test_refresh_session_success_returns_rotated_tokens_and_profile():
+    fake_auth_resp = MagicMock()
+    fake_auth_resp.status_code = 200
+    fake_auth_resp.ok = True
+    fake_auth_resp.json.return_value = {
+        "access_token": "new-jwt-access",
+        "refresh_token": "new-rotated-refresh",
+        "user": {"id": "socio-123"},
+    }
+
+    fake_profile_exec = MagicMock()
+    fake_profile_exec.data = [
+        {
+            "id": "socio-123",
+            "nombre_apellido": "Juan Perez",
+            "rol": "SOCIO",
+            "estado": "APROBADO",
+            "es_admin_raiz": False,
+        }
+    ]
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.execute.return_value = fake_profile_exec
+
+    client = TestClient(main.app)
+    with (
+        patch("routers.auth.requests.post", return_value=fake_auth_resp),
+        patch("routers.auth.supabase.table", return_value=fake_table),
+        patch("routers.auth.get_user_role_names", return_value=[]),
+    ):
+        res = client.post("/api/refresh", json={"refresh_token": "old-refresh-token"})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["token"] == "new-jwt-access"
+    assert body["refresh_token"] == "new-rotated-refresh"
+    assert body["socio"]["id"] == "socio-123"
+
+
+def test_refresh_session_invalid_token_returns_401():
+    fake_auth_resp = MagicMock()
+    fake_auth_resp.status_code = 400
+    fake_auth_resp.ok = False
+
+    client = TestClient(main.app)
+    with patch("routers.auth.requests.post", return_value=fake_auth_resp):
+        res = client.post("/api/refresh", json={"refresh_token": "revoked-token"})
+
+    assert res.status_code == 401
+    assert res.json()["detail"] == "REFRESH_TOKEN_INVALIDO"
+
+
+def test_refresh_session_network_error_returns_503_without_revoking():
+    import requests as req_lib
+
+    client = TestClient(main.app)
+    with patch("routers.auth.requests.post", side_effect=req_lib.ConnectionError("offline")):
+        res = client.post("/api/refresh", json={"refresh_token": "valid-token"})
+
+    assert res.status_code == 503
+    assert res.json()["detail"] == "AUTH_TEMPORALMENTE_NO_DISPONIBLE"
+
+
+def test_refresh_session_suspended_user_returns_403():
+    fake_auth_resp = MagicMock()
+    fake_auth_resp.status_code = 200
+    fake_auth_resp.ok = True
+    fake_auth_resp.json.return_value = {
+        "access_token": "jwt-1",
+        "refresh_token": "ref-1",
+        "user": {"id": "socio-susp"},
+    }
+
+    fake_profile_exec = MagicMock()
+    fake_profile_exec.data = [
+        {
+            "id": "socio-susp",
+            "nombre_apellido": "Socio Suspendido",
+            "rol": "SOCIO",
+            "estado": "SUSPENDIDO",
+            "es_admin_raiz": False,
+        }
+    ]
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.execute.return_value = fake_profile_exec
+
+    client = TestClient(main.app)
+    with (
+        patch("routers.auth.requests.post", return_value=fake_auth_resp),
+        patch("routers.auth.supabase.table", return_value=fake_table),
+        patch("routers.auth.get_user_role_names", return_value=[]),
+    ):
+        res = client.post("/api/refresh", json={"refresh_token": "valid-token"})
+
+    assert res.status_code == 403
+    assert res.json()["detail"] == "CUENTA_SUSPENDIDO"

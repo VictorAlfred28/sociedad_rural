@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import uuid4
 
+import requests
+
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -41,7 +43,12 @@ from core.validators import (
     sanitizar_y_validar_telefono,
     slugify,
 )
-from schemas.auth import ChangePasswordRequest, LoginRequest, RegisterRequest
+from schemas.auth import (
+    ChangePasswordRequest,
+    LoginRequest,
+    RefreshSessionRequest,
+    RegisterRequest,
+)
 from schemas.comercio import ComercioDTO
 from services.audit_service import registrar_auditoria
 from services.email_service import (
@@ -930,6 +937,118 @@ def login(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error interno en el proceso de autenticación.",
         )
+
+
+@router.post("/api/refresh")
+@limiter.limit("30/minute")
+def refresh_session(payload: RefreshSessionRequest, request: Request):
+    """
+    Renueva el access_token y rota el refresh_token mediante Supabase Auth (stateless).
+    Permite sesiones persistentes en Web y App Android sin depender de claves
+    Supabase embebidas en el build del Frontend.
+    """
+    refresh_token = (payload.refresh_token or "").strip()
+    if not refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="REFRESH_TOKEN_INVALIDO",
+        )
+
+    try:
+        resp = requests.post(
+            f"{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token",
+            headers={
+                "Content-Type": "application/json",
+                "apikey": SUPABASE_ANON_KEY,
+            },
+            json={"refresh_token": refresh_token},
+            timeout=15,
+        )
+    except requests.RequestException as net_err:
+        logger.warning(f"[AUTH][REFRESH] Error de red con Supabase Auth: {type(net_err).__name__}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AUTH_TEMPORALMENTE_NO_DISPONIBLE",
+        )
+
+    if resp.status_code in (400, 401):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="REFRESH_TOKEN_INVALIDO",
+        )
+
+    if resp.status_code >= 500 or not resp.ok:
+        logger.warning(f"[AUTH][REFRESH] Supabase Auth respondió HTTP {resp.status_code}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AUTH_TEMPORALMENTE_NO_DISPONIBLE",
+        )
+
+    try:
+        data = resp.json()
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AUTH_TEMPORALMENTE_NO_DISPONIBLE",
+        )
+
+    new_access_token = data.get("access_token")
+    new_refresh_token = data.get("refresh_token") or refresh_token
+    auth_user = data.get("user") or {}
+    user_id = auth_user.get("id")
+
+    if not new_access_token or not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="REFRESH_TOKEN_INVALIDO",
+        )
+
+    # Recuperar perfil actualizado y validar vigencia de cuenta
+    try:
+        profile_res = supabase.table("profiles").select("*").eq("id", user_id).execute()
+    except Exception as db_err:
+        logger.warning(f"[AUTH][REFRESH] Error consultando perfil {user_id}: {type(db_err).__name__}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AUTH_TEMPORALMENTE_NO_DISPONIBLE",
+        )
+
+    if not profile_res.data:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="REFRESH_TOKEN_INVALIDO",
+        )
+
+    profile = profile_res.data[0]
+    user_roles_list = get_user_role_names(user_id)
+    es_raiz = is_root_admin(user_id, profile)
+    profile["user_roles"] = user_roles_list
+    profile["es_admin_raiz"] = es_raiz
+
+    if not es_raiz and profile.get("estado") not in ESTADOS_ACTIVOS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"CUENTA_{profile.get('estado')}",
+        )
+
+    if not es_raiz and profile.get("user_type") == "FAMILIAR" and profile.get("titular_id"):
+        titular_res = (
+            supabase.table("profiles")
+            .select("id, nombre_apellido, estado")
+            .eq("id", profile["titular_id"])
+            .execute()
+        )
+        if titular_res.data and titular_res.data[0].get("estado") in ESTADOS_BLOQUEANTES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=MSG_TITULAR_RESTRINGIDO,
+            )
+
+    return {
+        "token": new_access_token,
+        "refresh_token": new_refresh_token,
+        "socio": profile,
+    }
 
 
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
