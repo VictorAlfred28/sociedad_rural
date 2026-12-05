@@ -10,7 +10,7 @@ from core.config import TZ_ARGENTINA, ESTADOS_ACTIVOS
 from core.database import supabase
 from core.rate_limit import limiter
 from core.security import get_current_user, get_current_admin
-from core.validators import sanitizar_y_validar_telefono
+from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telefono
 from services.audit_service import registrar_auditoria
 from schemas.comercio import ComercioDTO
 from schemas.profesional import ProfesionalDTO
@@ -48,7 +48,7 @@ def listar_comercios(request: Request, rubro: Optional[str] = None, municipio: O
     try:
         query = (
             supabase.table("profiles")
-            .select("id, nombre_apellido, rubro, municipio, telefono, email")
+            .select("id, nombre_apellido, rubro, municipio, telefono, email, whatsapp, whatsapp_habilitado")
             .eq("rol", "COMERCIO")
             .eq("estado", "APROBADO")
             .order("nombre_apellido")
@@ -58,7 +58,14 @@ def listar_comercios(request: Request, rubro: Optional[str] = None, municipio: O
         if municipio:
             query = query.eq("municipio", municipio)
         result = query.execute()
-        return {"comercios": result.data}
+        comercios = []
+        for item in result.data or []:
+            wa_hab = bool(item.get("whatsapp_habilitado"))
+            wa_num = normalize_whatsapp_number(item.get("whatsapp")) if wa_hab else None
+            item["whatsapp_habilitado"] = wa_hab and bool(wa_num)
+            item["whatsapp"] = wa_num
+            comercios.append(item)
+        return {"comercios": comercios}
     except Exception as e:
         raise HTTPException(status_code=500, detail="Error interno del servidor")
 
@@ -102,12 +109,21 @@ def create_commerce(
 
         user_id = auth_response.user.id
 
+        wa_habilitado = bool(comercio.whatsapp_habilitado)
+        wa_numero = normalize_whatsapp_number(comercio.whatsapp)
+        if wa_habilitado and not wa_numero and comercio.telefono:
+            wa_numero = normalize_whatsapp_number(comercio.telefono)
+        if not wa_numero:
+            wa_habilitado = False
+
         profile_data = {
             "id": user_id,
             "nombre_apellido": comercio.nombre_comercio,
             "dni": comercio.cuit,
             "email": comercio.email,
             "telefono": comercio.telefono,
+            "whatsapp": wa_numero,
+            "whatsapp_habilitado": wa_habilitado,
             "rubro": comercio.rubro,
             "rol": "COMERCIO",
             "estado": "PENDIENTE",
@@ -126,6 +142,9 @@ def create_commerce(
             "cuit": comercio.cuit,
             "rubro": comercio.rubro,
             "direccion": comercio.direccion,
+            "telefono": comercio.telefono,
+            "whatsapp": wa_numero,
+            "whatsapp_habilitado": wa_habilitado,
         }
         supabase.table("comercios").insert(commerce_data).execute()
 

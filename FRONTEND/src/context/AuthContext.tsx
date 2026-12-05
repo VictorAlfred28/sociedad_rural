@@ -14,6 +14,8 @@ export interface Socio {
     dni: string;
     email: string;
     telefono: string;
+    whatsapp?: string | null;
+    whatsapp_habilitado?: boolean;
     rol: 'SOCIO' | 'ADMIN' | 'COMERCIO' | 'INSTITUCION';
     estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'SUSPENDIDO' | 'RESTRINGIDO';
     estado_financiero?: 'ACTIVO' | 'PROXIMO_A_VENCER' | 'VENCIDO' | 'EN_MORA' | null;

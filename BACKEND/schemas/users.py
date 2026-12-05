@@ -2,7 +2,7 @@ from typing import Optional
 from pydantic import BaseModel, EmailStr, validator
 
 from core.config import ESTADOS_VALIDOS
-from core.validators import sanitizar_y_validar_telefono
+from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telefono
 
 
 class UpdateProfileRequest(BaseModel):
@@ -13,8 +13,11 @@ class UpdateProfileRequest(BaseModel):
     email: Optional[str] = None
     direccion: Optional[str] = None
     barrio: Optional[str] = None  # Barrio editable
+    whatsapp: Optional[str] = None
+    whatsapp_habilitado: Optional[bool] = None
 
     _validar_telefono = validator("telefono", pre=True, always=True, allow_reuse=True)(sanitizar_y_validar_telefono)
+    _normalize_whatsapp = validator("whatsapp", pre=True, always=True, allow_reuse=True)(normalize_whatsapp_number)
 
 
 class AddDependienteRequest(BaseModel):
@@ -113,3 +116,7 @@ class UpdateUserRequest(BaseModel):
     municipio: Optional[str] = None
     rubro: Optional[str] = None
     email: Optional[str] = None
+    whatsapp: Optional[str] = None
+    whatsapp_habilitado: Optional[bool] = None
+
+    _normalize_whatsapp = validator("whatsapp", pre=True, always=True, allow_reuse=True)(normalize_whatsapp_number)

@@ -222,3 +222,103 @@ def test_refresh_session_suspended_user_returns_403():
 
     assert res.status_code == 403
     assert res.json()["detail"] == "CUENTA_SUSPENDIDO"
+
+
+def test_comercios_whatsapp_opt_in_only_exposes_enabled():
+    fake_exec = MagicMock()
+    fake_exec.data = [
+        {
+            "id": "c-1",
+            "nombre_apellido": "Aceros Corrientes",
+            "rubro": "comercio_general",
+            "municipio": "Capital",
+            "telefono": "3795007104",
+            "email": "aceros@test.com",
+            "whatsapp": "3795007104",
+            "whatsapp_habilitado": True,
+        },
+        {
+            "id": "c-2",
+            "nombre_apellido": "El Aromito",
+            "rubro": "otro",
+            "municipio": "Capital",
+            "telefono": "3795008986",
+            "email": "aromito@test.com",
+            "whatsapp": "3795008986",
+            "whatsapp_habilitado": False,
+        },
+    ]
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.eq.return_value.order.return_value.execute.return_value = fake_exec
+
+    client = TestClient(main.app)
+    with patch("routers.comercios_empleados.supabase.table", return_value=fake_table):
+        res = client.get("/api/comercios")
+
+    assert res.status_code == 200
+    comercios = res.json()["comercios"]
+    assert comercios[0]["whatsapp_habilitado"] is True
+    assert comercios[0]["whatsapp"] == "5493795007104"
+    assert comercios[1]["whatsapp_habilitado"] is False
+    assert comercios[1]["whatsapp"] is None
+
+
+def test_ofertas_publicas_whatsapp_inheritance_and_opt_in():
+    fake_exec = MagicMock()
+    fake_exec.data = [
+        {
+            "id": "of-propio",
+            "titulo": "Promo con WA propio",
+            "whatsapp": "3794111111",
+            "comercio": {
+                "nombre_apellido": "Comercio A",
+                "municipio": "Capital",
+                "rubro": "otro",
+                "rol": "COMERCIO",
+                "telefono": "3794999999",
+                "whatsapp": "3794999999",
+                "whatsapp_habilitado": True,
+            },
+        },
+        {
+            "id": "of-heredado",
+            "titulo": "Promo hereda WA comercio",
+            "whatsapp": None,
+            "comercio": {
+                "nombre_apellido": "Comercio B",
+                "municipio": "Capital",
+                "rubro": "otro",
+                "rol": "COMERCIO",
+                "telefono": "3794222222",
+                "whatsapp": "3794222222",
+                "whatsapp_habilitado": True,
+            },
+        },
+        {
+            "id": "of-sin-wa",
+            "titulo": "Promo comercio sin WA habilitado",
+            "whatsapp": None,
+            "comercio": {
+                "nombre_apellido": "Comercio C",
+                "municipio": "Capital",
+                "rubro": "otro",
+                "rol": "COMERCIO",
+                "telefono": "3794333333",
+                "whatsapp": "3794333333",
+                "whatsapp_habilitado": False,
+            },
+        },
+    ]
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.order.return_value.execute.return_value = fake_exec
+
+    client = TestClient(main.app)
+    with patch("routers.ofertas.supabase.table", return_value=fake_table):
+        res = client.get("/api/ofertas/publicas")
+
+    assert res.status_code == 200
+    ofertas = {o["id"]: o for o in res.json()["ofertas"]}
+    assert ofertas["of-propio"]["whatsapp"] == "5493794111111"
+    assert ofertas["of-heredado"]["whatsapp"] == "5493794222222"
+    assert ofertas["of-sin-wa"]["whatsapp"] is None
+    assert ofertas["of-sin-wa"]["comercio"]["telefono"] == "3794333333"

@@ -9,6 +9,7 @@ import GestionDependientes from '../components/GestionDependientes';
 import NotificationBell from '../components/NotificationBell';
 import ComercioAnalytics from '../components/ComercioAnalytics';
 import { compressImage, validateImageFile } from '../utils/compressImage';
+import { normalizeWhatsAppAr } from '../utils/whatsapp';
 import paisaje from '../assets/paisaje.webp';
 
 // Normalización visual de URLs en el frontend.
@@ -112,6 +113,9 @@ export default function MiNegocio() {
     const { user, token, updateUser } = useAuth();
     const [ofertas, setOfertas] = useState<Oferta[]>([]);
     const [loading, setLoading] = useState(true);
+    const [waHabilitado, setWaHabilitado] = useState<boolean>(!!user?.whatsapp_habilitado);
+    const [waNumero, setWaNumero] = useState<string>(user?.whatsapp || '');
+    const [savingWa, setSavingWa] = useState(false);
     const [showForm, setShowForm] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
@@ -502,6 +506,45 @@ export default function MiNegocio() {
         }
     };
 
+    const handleSaveWhatsAppConfig = async () => {
+        if (!token) return;
+        setSavingWa(true);
+        setStatusMsg({ type: '', text: '' });
+        try {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/perfil`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    whatsapp_habilitado: waHabilitado,
+                    whatsapp: waNumero || null,
+                }),
+            });
+            if (resp.status === 401) window.dispatchEvent(new Event('auth-unauthorized'));
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || 'Error al guardar configuración de WhatsApp');
+            const updated = data.user || { whatsapp_habilitado: waHabilitado, whatsapp: waNumero || null };
+            setWaHabilitado(!!updated.whatsapp_habilitado);
+            setWaNumero(updated.whatsapp || '');
+            updateUser({
+                whatsapp_habilitado: !!updated.whatsapp_habilitado,
+                whatsapp: updated.whatsapp || null,
+            });
+            setStatusMsg({
+                type: 'success',
+                text: updated.whatsapp_habilitado
+                    ? '✔ WhatsApp comercial activado para tu negocio y ofertas'
+                    : '✔ Botón de WhatsApp desactivado',
+            });
+        } catch (err: any) {
+            setStatusMsg({ type: 'error', text: err.message });
+        } finally {
+            setSavingWa(false);
+        }
+    };
+
 const startScanner = async () => {
         setScanResult(null);
         setError('');
@@ -772,6 +815,74 @@ const startScanner = async () => {
                         <span className="material-symbols-outlined text-2xl">qr_code_scanner</span>
                         VALIDAR PASAPORTE SOCIO
                     </button>
+
+                    {/* ── CONTACTO WHATSAPP DEL COMERCIO (Opt-in) ───────────── */}
+                    <div className="mb-4 bg-white/90 dark:bg-stone-800/90 backdrop-blur-sm border border-emerald-600/20 rounded-2xl p-4 shadow-sm">
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="size-9 rounded-xl bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
+                                    <span className="material-symbols-outlined text-xl">chat</span>
+                                </div>
+                                <div className="min-w-0">
+                                    <p className="text-xs font-black uppercase tracking-wider text-stone-800 dark:text-stone-100">
+                                        WhatsApp del Comercio
+                                    </p>
+                                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                                        Permití que los socios consulten por WhatsApp en tu ficha y ofertas.
+                                    </p>
+                                </div>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input
+                                    type="checkbox"
+                                    className="sr-only peer"
+                                    checked={waHabilitado}
+                                    onChange={(e) => {
+                                        const enabled = e.target.checked;
+                                        setWaHabilitado(enabled);
+                                        if (enabled && !waNumero && user?.telefono) {
+                                            setWaNumero(normalizeWhatsAppAr(user.telefono) || user.telefono);
+                                        }
+                                    }}
+                                />
+                                <div className="w-11 h-6 bg-stone-300 dark:bg-stone-600 rounded-full peer peer-checked:bg-[#25D366] after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5" />
+                            </label>
+                        </div>
+
+                        {waHabilitado && (
+                            <div className="mt-3 flex gap-2">
+                                <input
+                                    type="tel"
+                                    inputMode="numeric"
+                                    value={waNumero}
+                                    onChange={(e) => setWaNumero(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                                    placeholder="Ej: 5493794123456"
+                                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100 outline-none focus:border-[#25D366]"
+                                />
+                                <button
+                                    type="button"
+                                    disabled={savingWa}
+                                    onClick={handleSaveWhatsAppConfig}
+                                    className="px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#20b958] text-white text-xs font-black uppercase tracking-wider shadow-sm active:scale-95 transition-all disabled:opacity-60"
+                                >
+                                    {savingWa ? '...' : 'Guardar'}
+                                </button>
+                            </div>
+                        )}
+
+                        {!waHabilitado && !!user?.whatsapp_habilitado && (
+                            <div className="mt-3 flex justify-end">
+                                <button
+                                    type="button"
+                                    disabled={savingWa}
+                                    onClick={handleSaveWhatsAppConfig}
+                                    className="px-4 py-2 rounded-xl bg-stone-800 dark:bg-stone-700 text-white text-[11px] font-bold uppercase tracking-wider active:scale-95 transition-all disabled:opacity-60"
+                                >
+                                    {savingWa ? 'Guardando...' : 'Confirmar desactivación'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
 
                     {/* ── TABS: Publicaciones | Estadísticas (empleados oculto; ver Mis Empleados) ─ */}
                     <div className="flex gap-2 mb-5 p-1 bg-stone-100 dark:bg-stone-800 rounded-2xl">
@@ -1266,13 +1377,16 @@ const startScanner = async () => {
                                     </div>
 
                                     <div>
-                                        <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">WhatsApp (Opcional)</label>
+                                        <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">WhatsApp específico para esta oferta (Opcional)</label>
                                         <input
                                             className={inputClass}
-                                            placeholder="Ej: 5492215555555"
+                                            placeholder="Ej: 5493794123456"
                                             value={form.whatsapp}
                                             onChange={e => setForm({ ...form, whatsapp: e.target.value })}
                                         />
+                                        <p className="text-[11px] text-slate-400 mt-1">
+                                            Si lo dejás vacío, se usará automáticamente el WhatsApp principal de tu comercio (si está activado).
+                                        </p>
                                     </div>
 
                                     {/* Links de Redes Sociales */}

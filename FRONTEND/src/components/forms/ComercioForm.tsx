@@ -16,6 +16,7 @@ interface ComercioFormProps {
     formData: ComercioDTO;
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => void;
     onSubmit: (e: React.FormEvent) => void;
+    onToggleWhatsApp?: (enabled: boolean) => void;
     isLoading?: boolean;
     buttonText?: string;
     mode?: 'ADMIN' | 'PUBLIC';
@@ -26,6 +27,7 @@ export function ComercioForm({
     formData,
     onChange,
     onSubmit,
+    onToggleWhatsApp,
     isLoading = false,
     buttonText = 'Guardar',
     mode = 'PUBLIC',
@@ -221,6 +223,51 @@ export function ComercioForm({
                     </p>
                 )}
             </div>
+
+            {/* WhatsApp Comercial (Opcional — Opt-in) */}
+            {onToggleWhatsApp && (
+                <div className={`p-3.5 rounded-xl border ${isAdmin ? 'bg-admin-card/60 border-admin-border' : 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40'}`}>
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[#25D366] text-lg">chat</span>
+                            <div>
+                                <span className={`text-xs font-bold block ${isAdmin ? 'text-admin-text' : 'text-slate-700 dark:text-slate-200'}`}>
+                                    ¿Atiende consultas por WhatsApp?
+                                </span>
+                                <span className="text-[11px] text-slate-400">
+                                    Muestra el botón de WhatsApp en la guía y ofertas del comercio.
+                                </span>
+                            </div>
+                        </div>
+                        <input
+                            type="checkbox"
+                            checked={!!formData.whatsapp_habilitado}
+                            onChange={(e) => onToggleWhatsApp(e.target.checked)}
+                            className="size-4 accent-[#25D366] rounded cursor-pointer"
+                        />
+                    </label>
+                    {formData.whatsapp_habilitado && (
+                        <div className="mt-3">
+                            <label className={labelClass}>Número de WhatsApp (formato 549...)</label>
+                            <div className="relative">
+                                <Icon name="chat" colorClass="text-[#25D366]" />
+                                <input
+                                    type="tel"
+                                    inputMode="numeric"
+                                    name="whatsapp"
+                                    value={formData.whatsapp || ''}
+                                    onChange={onChange}
+                                    className={inputClass}
+                                    placeholder="Ej: 5493794123456"
+                                />
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-1 px-1">
+                                Se pre-sugiere con el teléfono cargado; podés poner otro número si atienden por otra línea.
+                            </p>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* Rubro */}
             <div {...fieldContainerProps}>

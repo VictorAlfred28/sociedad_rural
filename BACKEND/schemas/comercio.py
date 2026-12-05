@@ -2,6 +2,9 @@ from pydantic import BaseModel, EmailStr, validator
 from typing import Optional
 import re
 
+from core.validators import normalize_whatsapp_number
+
+
 class ComercioDTO(BaseModel):
     nombre_comercio: str
     cuit: str
@@ -13,6 +16,10 @@ class ComercioDTO(BaseModel):
     barrio: Optional[str] = None      # Barrio/localidad de comercio
     provincia: Optional[str] = "Corrientes"
     password: Optional[str] = None
+    whatsapp: Optional[str] = None
+    whatsapp_habilitado: Optional[bool] = False
+
+    _normalize_whatsapp = validator("whatsapp", pre=True, always=True, allow_reuse=True)(normalize_whatsapp_number)
 
     @validator("telefono", pre=True, always=True)
     def validar_telefono(cls, v):

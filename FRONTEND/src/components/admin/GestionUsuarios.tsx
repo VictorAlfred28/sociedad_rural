@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth, Socio } from '../../context/AuthContext';
+import { normalizeWhatsAppAr } from '../../utils/whatsapp';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface Props {
@@ -38,7 +39,9 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         email: '',
         telefono: '',
         municipio: '',
-        barrio: ''      // Barrio (nuevo)
+        barrio: '',      // Barrio (nuevo)
+        whatsapp: '',
+        whatsapp_habilitado: false,
     });
     const [municipiosDisponibles, setMunicipiosDisponibles] = useState<{ id: string, nombre: string }[]>([]);
 
@@ -157,7 +160,9 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
             email: user.email || '',
             telefono: user.telefono || '',
             municipio: user.municipio || '',
-            barrio: user.barrio || ''      // Barrio (nuevo)
+            barrio: user.barrio || '',      // Barrio (nuevo)
+            whatsapp: user.whatsapp || '',
+            whatsapp_habilitado: !!user.whatsapp_habilitado,
         });
     };
 
@@ -165,21 +170,33 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         if (!editingUser) return;
         setActionLoading(true);
         try {
+            const payload: Record<string, any> = {
+                nombre_apellido: editFormData.nombre_apellido,
+                email: editFormData.email,
+                telefono: editFormData.telefono,
+                municipio: editFormData.municipio,
+                barrio: editFormData.barrio,
+            };
+            if (editingUser.rol === 'COMERCIO') {
+                payload.whatsapp_habilitado = editFormData.whatsapp_habilitado;
+                payload.whatsapp = editFormData.whatsapp || null;
+            }
             const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users/${editingUser.id}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify(editFormData)
+                body: JSON.stringify(payload)
             });
 
+            const data = await resp.json();
             if (!resp.ok) {
-                const data = await resp.json();
                 throw new Error(data.detail || 'Error al actualizar usuario');
             }
 
-            setUsers(prev => prev.map(u => u.id === editingUser.id ? { ...u, ...editFormData } : u));
+            const updatedUser = data.user ? { ...editingUser, ...data.user } : { ...editingUser, ...editFormData };
+            setUsers(prev => prev.map(u => u.id === editingUser.id ? updatedUser : u));
             setEditingUser(null);
         } catch (err: any) {
             alert(err.message);
@@ -497,6 +514,44 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                                         placeholder="Ej: 3794123456"
                                     />
                                 </div>
+                                {/* WhatsApp comercial (solo para COMERCIO — opt-in con sugerencia) */}
+                                {editingUser.rol === 'COMERCIO' && (
+                                    <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col gap-2.5">
+                                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                                            <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                                                <span className="material-symbols-outlined text-base text-[#25D366]">chat</span>
+                                                Habilitar botón de WhatsApp
+                                            </span>
+                                            <input
+                                                type="checkbox"
+                                                checked={editFormData.whatsapp_habilitado}
+                                                onChange={e => {
+                                                    const checked = e.target.checked;
+                                                    setEditFormData(prev => ({
+                                                        ...prev,
+                                                        whatsapp_habilitado: checked,
+                                                        whatsapp: checked && !prev.whatsapp
+                                                            ? (normalizeWhatsAppAr(prev.telefono) || prev.telefono || '')
+                                                            : prev.whatsapp,
+                                                    }));
+                                                }}
+                                                className="size-4 accent-[#25D366] cursor-pointer"
+                                            />
+                                        </label>
+                                        {editFormData.whatsapp_habilitado && (
+                                            <div className="flex flex-col gap-1">
+                                                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">WhatsApp (formato 549...)</label>
+                                                <input
+                                                    type="text"
+                                                    value={editFormData.whatsapp}
+                                                    onChange={e => setEditFormData({ ...editFormData, whatsapp: e.target.value.replace(/\D/g, '').slice(0, 15) })}
+                                                    className="w-full h-10 bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 text-sm outline-none focus:border-[#25D366] focus:ring-1 focus:ring-[#25D366]"
+                                                    placeholder="Ej: 5493794123456"
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 {/* Municipio */}
                                 <div className="flex flex-col gap-1.5">
                                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Municipio / Localidad</label>

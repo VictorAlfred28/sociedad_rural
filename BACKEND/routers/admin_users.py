@@ -16,7 +16,7 @@ from core.security import (
     get_user_role_names,
     is_root_admin,
 )
-from core.validators import sanitizar_y_validar_telefono
+from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telefono
 from schemas.auth import ResetPasswordRequest
 from schemas.users import (
     CreateAdminRequest,
@@ -735,9 +735,46 @@ def update_user_details(
                         detail="No se puede suspender ni restringir al Administrador Raíz.",
                     )
 
+        if "whatsapp" in update_data or "whatsapp_habilitado" in update_data:
+            wa_hab = (
+                bool(update_data["whatsapp_habilitado"])
+                if "whatsapp_habilitado" in update_data
+                else bool((datos_anteriores or {}).get("whatsapp_habilitado"))
+            )
+            wa_raw = (
+                update_data.get("whatsapp")
+                if "whatsapp" in update_data
+                else (datos_anteriores or {}).get("whatsapp")
+            )
+            wa_num = normalize_whatsapp_number(wa_raw)
+            if wa_hab and not wa_num:
+                fallback_tel = update_data.get("telefono") or (datos_anteriores or {}).get("telefono")
+                wa_num = normalize_whatsapp_number(fallback_tel)
+            if wa_hab and not wa_num:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Ingresá un número de WhatsApp válido para habilitar el botón.",
+                )
+            update_data["whatsapp"] = wa_num
+            update_data["whatsapp_habilitado"] = wa_hab
+
         res = supabase.table("profiles").update(update_data).eq("id", user_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        if (datos_anteriores or {}).get("rol") == "COMERCIO" and (
+            "whatsapp" in update_data or "whatsapp_habilitado" in update_data or "telefono" in update_data
+        ):
+            comercio_sync = {
+                k: update_data[k]
+                for k in ("whatsapp", "whatsapp_habilitado", "telefono")
+                if k in update_data
+            }
+            if comercio_sync:
+                try:
+                    supabase.table("comercios").update(comercio_sync).eq("id", user_id).execute()
+                except Exception:
+                    pass
 
         background_tasks.add_task(
             registrar_auditoria,

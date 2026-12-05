@@ -9,6 +9,8 @@ export interface ComercioDTO {
   provincia?: string;
   password?: string;
   barrio?: string;
+  whatsapp?: string;
+  whatsapp_habilitado?: boolean;
 }
 
 /**

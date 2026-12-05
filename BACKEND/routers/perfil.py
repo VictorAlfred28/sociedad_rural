@@ -19,7 +19,7 @@ from core.database import supabase, supabase_anon
 from core.logging_utils import log_secure
 from core.rate_limit import limiter
 from core.security import get_current_user, get_profile_with_titular
-from core.validators import sanitizar_y_validar_telefono
+from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telefono
 from services.audit_service import registrar_auditoria
 from services.push_service import enviar_notificacion_push_inapp
 from schemas.auth import ChangePasswordRequest
@@ -64,6 +64,29 @@ def update_profile(
                     detail="Error interno del servidor",
                 )
 
+        if "whatsapp" in update_data or "whatsapp_habilitado" in update_data:
+            wa_hab = (
+                bool(update_data["whatsapp_habilitado"])
+                if "whatsapp_habilitado" in update_data
+                else bool((datos_anteriores or {}).get("whatsapp_habilitado"))
+            )
+            wa_raw = (
+                update_data.get("whatsapp")
+                if "whatsapp" in update_data
+                else (datos_anteriores or {}).get("whatsapp")
+            )
+            wa_num = normalize_whatsapp_number(wa_raw)
+            if wa_hab and not wa_num:
+                fallback_tel = update_data.get("telefono") or (datos_anteriores or {}).get("telefono")
+                wa_num = normalize_whatsapp_number(fallback_tel)
+            if wa_hab and not wa_num:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Ingresá un número de WhatsApp válido para habilitar el botón.",
+                )
+            update_data["whatsapp"] = wa_num
+            update_data["whatsapp_habilitado"] = wa_hab
+
         res = (
             supabase.table("profiles")
             .update(update_data)
@@ -72,6 +95,20 @@ def update_profile(
         )
         if not res.data:
             raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+        if (datos_anteriores or {}).get("rol") == "COMERCIO" and (
+            "whatsapp" in update_data or "whatsapp_habilitado" in update_data or "telefono" in update_data
+        ):
+            comercio_sync = {
+                k: update_data[k]
+                for k in ("whatsapp", "whatsapp_habilitado", "telefono")
+                if k in update_data
+            }
+            if comercio_sync:
+                try:
+                    supabase.table("comercios").update(comercio_sync).eq("id", current_user.id).execute()
+                except Exception:
+                    pass
 
         background_tasks.add_task(
             registrar_auditoria,

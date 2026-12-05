@@ -30,7 +30,14 @@ export interface PromocionDetail {
   fecha_fin: string | null;
   instagram_url: string | null;
   facebook_url: string | null;
-  comercio?: { nombre_apellido: string; rubro: string; municipio: string };
+  comercio?: {
+    nombre_apellido: string;
+    rubro: string;
+    municipio: string;
+    telefono?: string | null;
+    whatsapp?: string | null;
+    whatsapp_habilitado?: boolean;
+  };
 }
 
 async function fetchPromotionDetail(id: string, token?: string | null): Promise<PromocionDetail> {

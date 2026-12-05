@@ -13,13 +13,21 @@ export interface Oferta {
   tipo: 'promocion' | 'descuento' | 'beneficio';
   valor_descuento: number | null;
   tipo_descuento: string | null;
+  whatsapp?: string | null;
   fecha_fin: string | null;
   imagen_url: string | null;
   instagram_url: string | null;
   facebook_url: string | null;
   created_at?: string;
   destacada?: boolean;
-  comercio?: { nombre_apellido: string; rubro: string; municipio: string };
+  comercio?: {
+    nombre_apellido: string;
+    rubro: string;
+    municipio: string;
+    telefono?: string | null;
+    whatsapp?: string | null;
+    whatsapp_habilitado?: boolean;
+  };
 }
 
 export interface Comercio {
@@ -28,6 +36,8 @@ export interface Comercio {
   rubro: string;
   municipio: string;
   telefono: string;
+  whatsapp?: string | null;
+  whatsapp_habilitado?: boolean;
 }
 
 export interface Municipio {

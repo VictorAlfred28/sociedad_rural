@@ -22,8 +22,26 @@ from schemas.ofertas import (
     AnalyticsEvent,
 )
 
-logger = logging.getLogger(__name__)
+from core.validators import normalize_whatsapp_number
 router = APIRouter(tags=["Ofertas"])
+
+
+logger = logging.getLogger(__name__)
+
+
+def _resolver_whatsapp_efectivo(oferta_whatsapp, comercio_data: dict) -> Optional[str]:
+    """
+    Regla de prioridad WhatsApp en ofertas:
+    1. Número propio de la oferta (`promociones.whatsapp`) si existe.
+    2. Herencia del comercio (`profiles.whatsapp`) solo si `whatsapp_habilitado` es True.
+    3. None si ninguno tiene WhatsApp habilitado.
+    """
+    wa_oferta = normalize_whatsapp_number(oferta_whatsapp)
+    if wa_oferta:
+        return wa_oferta
+    if comercio_data and comercio_data.get("whatsapp_habilitado"):
+        return normalize_whatsapp_number(comercio_data.get("whatsapp"))
+    return None
 
 
 @router.get("/api/ofertas/publicas")
@@ -36,11 +54,11 @@ def get_ofertas_publicas(municipio: Optional[str] = None):
         query = (
             supabase.table("promociones")
             .select(
-                "id, titulo, descripcion, tipo, "
+                "id, titulo, descripcion, tipo, whatsapp, "
                 "valor_descuento, tipo_descuento, imagen_url, "
                 "instagram_url, facebook_url, fecha_inicio, fecha_fin, "
                 "activo, es_exclusiva_profesionales, created_at, "
-                "comercio:profiles(id, nombre_apellido, municipio, rubro, rol)"
+                "comercio:profiles(id, nombre_apellido, municipio, rubro, rol, telefono, whatsapp, whatsapp_habilitado)"
             )
             .eq("activo", True)
             .order("created_at", desc=True)
@@ -63,11 +81,16 @@ def get_ofertas_publicas(municipio: Optional[str] = None):
             if isinstance(rub, dict):
                 rub = rub.get("rubro", "")
 
+            wa_efectivo = _resolver_whatsapp_efectivo(o.get("whatsapp"), comercio_data)
+            o["whatsapp"] = wa_efectivo
             o["comercio"] = {
                 "nombre_apellido": nombre,
                 "municipio":       mun,
                 "rubro":           rub,
                 "rol":             comercio_data.get("rol", "COMERCIO"),
+                "telefono":        comercio_data.get("telefono"),
+                "whatsapp":        normalize_whatsapp_number(comercio_data.get("whatsapp")) if comercio_data.get("whatsapp_habilitado") else None,
+                "whatsapp_habilitado": bool(comercio_data.get("whatsapp_habilitado")),
             }
             result.append(o)
 
@@ -97,7 +120,7 @@ def get_oferta_publica(oferta_id: str):
                 "valor_descuento, tipo_descuento, imagen_url, "
                 "instagram_url, facebook_url, fecha_inicio, fecha_fin, "
                 "activo, es_exclusiva_profesionales, created_at, "
-                "comercio:profiles(id, nombre_apellido, municipio, rubro, rol)"
+                "comercio:profiles(id, nombre_apellido, municipio, rubro, rol, telefono, whatsapp, whatsapp_habilitado)"
             )
             .eq("id", oferta_id)
             .eq("activo", True)
@@ -120,11 +143,16 @@ def get_oferta_publica(oferta_id: str):
         if isinstance(rub, dict):
             rub = rub.get("rubro", "")
 
+        wa_efectivo = _resolver_whatsapp_efectivo(oferta.get("whatsapp"), comercio_data)
+        oferta["whatsapp"] = wa_efectivo
         oferta["comercio"] = {
             "nombre_apellido": nombre,
             "municipio":       mun,
             "rubro":           rub,
             "rol":             comercio_data.get("rol", "COMERCIO"),
+            "telefono":        comercio_data.get("telefono"),
+            "whatsapp":        normalize_whatsapp_number(comercio_data.get("whatsapp")) if comercio_data.get("whatsapp_habilitado") else None,
+            "whatsapp_habilitado": bool(comercio_data.get("whatsapp_habilitado")),
         }
 
         return {"oferta": oferta}

@@ -8,6 +8,7 @@ import { ComercioForm } from '../components/forms/ComercioForm';
 import { ProfesionalForm } from '../components/forms/ProfesionalForm';
 import { InstitucionForm } from '../components/forms/InstitucionForm';
 import { sanitizePhone } from '../utils/validations';
+import { normalizeWhatsAppAr } from '../utils/whatsapp';
 
 export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlineMode?: boolean, onSuccess?: () => void }) {
     const { token } = useAuth();
@@ -23,7 +24,9 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
         rubro: '',
         direccion: '',
         municipio: '',
-        provincia: 'Corrientes'
+        provincia: 'Corrientes',
+        whatsapp: '',
+        whatsapp_habilitado: false,
     });
 
     const [formDataProfesional, setFormDataProfesional] = useState<ProfesionalDTO>({
@@ -63,7 +66,7 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
     const handleChangeComercio = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         let finalValue = value;
-        if (name === 'telefono') {
+        if (name === 'telefono' || name === 'whatsapp') {
             finalValue = sanitizePhone(value).slice(0, 15);
         } else if (name === 'cuit') {
             finalValue = value.replace(/\D/g, '').slice(0, 11);
@@ -72,6 +75,16 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
             ...formDataComercio,
             [name]: finalValue
         });
+    };
+
+    const handleToggleWhatsAppComercio = (enabled: boolean) => {
+        setFormDataComercio((prev) => ({
+            ...prev,
+            whatsapp_habilitado: enabled,
+            whatsapp: enabled && !prev.whatsapp
+                ? (normalizeWhatsAppAr(prev.telefono) || prev.telefono || '')
+                : prev.whatsapp,
+        }));
     };
 
     const handleChangeProfesional = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -120,7 +133,9 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
                 rubro: '',
                 direccion: '',
                 municipio: '',
-                provincia: 'Corrientes'
+                provincia: 'Corrientes',
+                whatsapp: '',
+                whatsapp_habilitado: false,
             });
 
             setTimeout(() => {
@@ -348,6 +363,7 @@ export default function NuevoComercio({ inlineMode = false, onSuccess }: { inlin
                     formData={formDataComercio}
                     onChange={handleChangeComercio}
                     onSubmit={handleSubmitComercio}
+                    onToggleWhatsApp={handleToggleWhatsAppComercio}
                     isLoading={isLoading}
                     mode="ADMIN"
                     buttonText="Autorizar y Dar de Alta"

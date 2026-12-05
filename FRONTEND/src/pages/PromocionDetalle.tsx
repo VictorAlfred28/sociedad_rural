@@ -11,6 +11,7 @@ import { usePromotionDetail } from '../hooks/usePromotionDetail';
 import { useFavorites } from '../hooks/useFavorites';
 import { useAnalytics } from '../hooks/useAnalytics';
 import { useShare } from '../hooks/useShare';
+import { buildOfertaWhatsAppMessage, openWhatsAppChat } from '../utils/whatsapp';
 
 // ─── Config ────────────────────────────────────────────────────────────────────
 const TIPO_CFG = {
@@ -67,8 +68,15 @@ export default function PromocionDetalle() {
   // ── Handlers ──────────────────────────────────────────────────────────────
   const handleOpenWhatsApp = () => {
     if (!promocion?.whatsapp) return;
-    const numero = promocion.whatsapp.replace(/\D/g, '');
-    if (numero) { track('whatsapp_click'); window.open(`https://wa.me/${numero}`, '_blank'); }
+    const isVenc = promocion.fecha_fin ? new Date(promocion.fecha_fin) < new Date() : false;
+    const msg = buildOfertaWhatsAppMessage(
+      promocion.comercio?.nombre_apellido,
+      promocion.titulo,
+      isVenc
+    );
+    if (openWhatsAppChat(promocion.whatsapp, msg)) {
+      track('whatsapp_click');
+    }
   };
 
   const handleOpenInstagram = () => {
@@ -328,10 +336,23 @@ export default function PromocionDetalle() {
           {/* CONTACTO */}
           <h3 className="text-[10px] font-black uppercase tracking-widest text-stone-400 mb-3 italic">Contactar Comercio</h3>
           <div className="grid grid-cols-2 gap-3 mb-4">
-            {!isVencida && promocion.whatsapp && (
+            {promocion.whatsapp && !isVencida && (
               <button onClick={handleOpenWhatsApp} className="col-span-2 flex items-center justify-center gap-2 w-full py-3.5 rounded-xl bg-[#25D366] hover:bg-[#20b958] text-white font-black uppercase text-xs tracking-widest shadow-sm transition-all active:scale-95">
-                <span className="material-symbols-outlined text-lg">chat</span>Contactar por WhatsApp
+                <span className="material-symbols-outlined text-lg">chat</span>Consultar por WhatsApp
               </button>
+            )}
+            {promocion.whatsapp && isVencida && (
+              <button onClick={handleOpenWhatsApp} className="col-span-2 flex items-center justify-center gap-2 w-full py-3.5 rounded-xl border-2 border-[#25D366] bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#128C7E] dark:text-[#25D366] font-black uppercase text-xs tracking-widest shadow-sm transition-all active:scale-95">
+                <span className="material-symbols-outlined text-lg">chat</span>Consultar vigencia / precio por WhatsApp
+              </button>
+            )}
+            {promocion.comercio?.telefono && (
+              <a
+                href={`tel:${promocion.comercio.telefono}`}
+                className="col-span-2 flex items-center justify-center gap-2 w-full py-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-black uppercase text-xs tracking-widest shadow-sm transition-all active:scale-95"
+              >
+                <span className="material-symbols-outlined text-lg">call</span>Llamar al Comercio ({promocion.comercio.telefono})
+              </a>
             )}
             {promocion.instagram_url && (
               <button onClick={handleOpenInstagram} className={`flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-gradient-to-tr from-[#f9ce34] via-[#ee2a7b] to-[#6228d7] text-white font-black uppercase text-xs tracking-widest shadow-sm transition-all active:scale-95 ${!promocion.facebook_url ? 'col-span-2' : ''}`}>

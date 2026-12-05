@@ -11,6 +11,11 @@ import { RUBROS_COMERCIO, RUBRO_ICON, RUBRO_COLOR, RUBRO_LABEL } from '../types/
 import { useOfertas, useComercios, useMunicipios, useProfesionales } from '../hooks/usePromotions';
 import ProfesionalDetalleModal from '../components/profesionales/ProfesionalDetalleModal';
 import type { ProfesionalCardData } from '../components/profesionales/ProfesionalCard';
+import {
+  buildComercioWhatsAppMessage,
+  buildOfertaWhatsAppMessage,
+  openWhatsAppChat,
+} from '../utils/whatsapp';
 
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -21,12 +26,20 @@ interface Oferta {
   tipo: 'promocion' | 'descuento' | 'beneficio';
   valor_descuento: number | null;   // campo canónico
   tipo_descuento: string | null;    // 'porcentaje' | 'fijo'
+  whatsapp?: string | null;
   fecha_fin: string | null;
   imagen_url: string | null;
   instagram_url: string | null;
   facebook_url: string | null;
   created_at?: string;
-  comercio?: { nombre_apellido: string; rubro: string; municipio: string };
+  comercio?: {
+    nombre_apellido: string;
+    rubro: string;
+    municipio: string;
+    telefono?: string | null;
+    whatsapp?: string | null;
+    whatsapp_habilitado?: boolean;
+  };
 }
 interface Comercio {
   id: string;
@@ -34,6 +47,8 @@ interface Comercio {
   rubro: string;
   municipio: string;
   telefono: string;
+  whatsapp?: string | null;
+  whatsapp_habilitado?: boolean;
 }
 interface Municipio {
   id: string;
@@ -91,7 +106,7 @@ type Tab = 'ofertas' | 'comercios' | 'profesionales';
 
 // ─── Componente ──────────────────────────────────────────────────────────────
 export default function Promociones() {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const location = useLocation();
   const [tab, setTab] = useState<Tab>('profesionales');
   
@@ -637,6 +652,35 @@ export default function Promociones() {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
+                            {oferta.whatsapp && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const isVenc = oferta.fecha_fin ? new Date(oferta.fecha_fin) < new Date() : false;
+                                  const msg = buildOfertaWhatsAppMessage(
+                                    oferta.comercio?.nombre_apellido,
+                                    oferta.titulo,
+                                    isVenc
+                                  );
+                                  if (openWhatsAppChat(oferta.whatsapp, msg)) {
+                                    const apiBase = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
+                                    fetch(`${apiBase}/api/ofertas/${oferta.id}/analytics`, {
+                                      method: 'POST',
+                                      headers: {
+                                        'Content-Type': 'application/json',
+                                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                                      },
+                                      body: JSON.stringify({ tipo_evento: 'whatsapp_click' }),
+                                    }).catch(() => {});
+                                  }
+                                }}
+                                className="size-9 rounded-xl bg-[#25D366] hover:bg-[#20b958] text-white flex items-center justify-center shadow-sm transition-all active:scale-95"
+                                title="Consultar por WhatsApp"
+                                aria-label="Consultar por WhatsApp"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">chat</span>
+                              </button>
+                            )}
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -740,15 +784,35 @@ export default function Promociones() {
                             </span>
                           </div>
 
-                          {comercio.telefono && (
-                            <a
-                              href={`tel:${comercio.telefono}`}
-                              onClick={e => e.stopPropagation()}
-                              className="inline-flex items-center gap-1.5 text-[9px] text-emerald-700 dark:text-emerald-400 font-black mt-3 uppercase tracking-wider bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 shadow-sm"
-                            >
-                              <span className="material-symbols-outlined text-[14px]">call</span>
-                              {comercio.telefono}
-                            </a>
+                          {(comercio.telefono || (comercio.whatsapp_habilitado && comercio.whatsapp)) && (
+                            <div className="flex items-center gap-2 mt-3 flex-wrap">
+                              {comercio.telefono && (
+                                <a
+                                  href={`tel:${comercio.telefono}`}
+                                  onClick={e => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1.5 text-[9px] text-emerald-700 dark:text-emerald-400 font-black uppercase tracking-wider bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 shadow-sm"
+                                >
+                                  <span className="material-symbols-outlined text-[14px]">call</span>
+                                  {comercio.telefono}
+                                </a>
+                              )}
+                              {comercio.whatsapp_habilitado && comercio.whatsapp && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openWhatsAppChat(
+                                      comercio.whatsapp,
+                                      buildComercioWhatsAppMessage(comercio.nombre_apellido)
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1.5 text-[9px] text-white font-black uppercase tracking-wider bg-[#25D366] hover:bg-[#20b958] px-3 py-1.5 rounded-xl shadow-sm active:scale-95 transition-all"
+                                >
+                                  <span className="material-symbols-outlined text-[14px]">chat</span>
+                                  WhatsApp
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </motion.div>
