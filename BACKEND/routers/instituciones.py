@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from core.database import supabase
 from core.rate_limit import limiter
 from core.security import get_current_admin, get_current_user
-from core.validators import normalize_social_url
+from core.validators import normalize_instagram_url, normalize_social_url
 from schemas.institucion import (
     AdminInstitucionUpdateDTO,
     AdminVincularEmpleadoInstitucionRequest,
@@ -122,7 +122,7 @@ def update_mi_institucion(
 
     try:
         if "instagram_url" in update_data and update_data["instagram_url"]:
-            update_data["instagram_url"] = normalize_social_url(update_data["instagram_url"])
+            update_data["instagram_url"] = normalize_instagram_url(update_data["instagram_url"])
         if "facebook_url" in update_data and update_data["facebook_url"]:
             update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"])
     except ValueError as ve:
@@ -359,6 +359,14 @@ def admin_update_institucion(
     update_data = req.dict(exclude_unset=True)
     if not update_data:
         return {"message": "Sin cambios"}
+
+    try:
+        if "instagram_url" in update_data and update_data["instagram_url"]:
+            update_data["instagram_url"] = normalize_instagram_url(update_data["instagram_url"])
+        if "facebook_url" in update_data and update_data["facebook_url"]:
+            update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"])
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
 
     try:
         ant_res = supabase.table("instituciones").select("*").eq("id", institucion_id).execute()

@@ -79,7 +79,7 @@ class InstitucionContactoUpdateDTO(BaseModel):
     facebook_url: Optional[str] = None
     ubicacion_maps: Optional[str] = None
 
-    @validator("sitio_web", "instagram_url", "facebook_url", "ubicacion_maps", "domicilio_fisico", "barrio", pre=True)
+    @validator("email", "sitio_web", "instagram_url", "facebook_url", "ubicacion_maps", "domicilio_fisico", "barrio", pre=True)
     def trim_optionals(cls, v):
         return _limpiar_texto_opcional(v)
 

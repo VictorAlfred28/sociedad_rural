@@ -618,7 +618,7 @@ export default function MiInstitucion() {
                                     value={contactoForm.instagram_url}
                                     onChange={(e) => setContactoForm({ ...contactoForm, instagram_url: e.target.value })}
                                     className={inputClass}
-                                    placeholder="@tuinstitucion o URL"
+                                    placeholder="https://instagram.com/tuinstitucion o @tuinstitucion"
                                 />
                             </div>
                             <div>

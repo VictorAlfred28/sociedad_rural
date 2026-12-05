@@ -1012,6 +1012,26 @@ def update_user_details(
                 except Exception:
                     pass
 
+        if (datos_anteriores or {}).get("rol") == "INSTITUCION":
+            inst_sync = {}
+            if update_data.get("nombre_apellido"):
+                inst_sync["denominacion"] = update_data["nombre_apellido"]
+            if update_data.get("telefono"):
+                inst_sync["telefono"] = update_data["telefono"]
+            if update_data.get("municipio"):
+                inst_sync["municipio"] = update_data["municipio"]
+            if update_data.get("rubro"):
+                inst_sync["tipo_institucion"] = update_data["rubro"]
+            if update_data.get("email"):
+                inst_sync["email"] = update_data["email"].lower().strip()
+            if "whatsapp" in update_data:
+                inst_sync["whatsapp"] = update_data["whatsapp"]
+            if inst_sync:
+                try:
+                    supabase.table("instituciones").update(inst_sync).eq("id", user_id).execute()
+                except Exception:
+                    pass
+
         background_tasks.add_task(
             registrar_auditoria,
             usuario_id=admin_user.id,

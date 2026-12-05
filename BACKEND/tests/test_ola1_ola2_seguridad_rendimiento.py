@@ -795,3 +795,153 @@ def test_security_headers_middleware_es_asgi_puro_con_cors_externo():
     assert "SecurityHeadersMiddleware" in middleware_classes
     assert middleware_classes[0] == "CORSMiddleware"
 
+
+def test_institucion_contacto_acepta_handle_instagram_y_protege_not_null():
+    from fastapi import BackgroundTasks
+    from schemas.institucion_contenido import InstitucionContactoUpdateDTO
+    from services import institucion_contenido_service as svc
+
+    # Enviar email vacío y domicilio vacío no debe fallar en Pydantic ni enviar None a columnas NOT NULL
+    dto = InstitucionContactoUpdateDTO(
+        telefono="3794727475",
+        whatsapp="3794987654",
+        email="   ",
+        domicilio_fisico="",
+        instagram_url="@sociedadruralnc",
+    )
+
+    captured_updates = {}
+
+    class _FakeUpdateChain:
+        def __init__(self, table_name, payload):
+            self.table_name = table_name
+            self.payload = payload
+
+        def eq(self, *_a, **_kw):
+            return self
+
+        def execute(self):
+            captured_updates[self.table_name] = self.payload
+            return MagicMock(data=[{"id": "inst-1", "email": "sociedadruralnc@gmail.com", **self.payload}])
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def update(self, payload):
+            return _FakeUpdateChain(self.name, payload)
+
+    fake_sb = MagicMock()
+    fake_sb.table.side_effect = lambda name: _FakeTable(name)
+    fake_info = {"institucion": {"id": "inst-1", "email": "sociedadruralnc@gmail.com", "domicilio_fisico": "Av. 25 de Mayo"}}
+
+    with (
+        patch.object(svc, "obtener_institucion_aprobada", return_value=fake_info),
+        patch.object(svc, "supabase", fake_sb),
+    ):
+        res = svc.actualizar_contacto_institucion(
+            user_id="inst-1",
+            dto=dto,
+            request=MagicMock(),
+            background_tasks=BackgroundTasks(),
+            actor_email="inst@test.com",
+        )
+
+    assert res["message"] == "Datos de contacto actualizados correctamente."
+    inst_payload = captured_updates["instituciones"]
+    assert inst_payload["instagram_url"] == "https://instagram.com/sociedadruralnc"
+    assert "email" not in inst_payload
+    assert "domicilio_fisico" not in inst_payload
+
+
+def test_normalize_instagram_url_rechaza_handle_invalido():
+    import pytest
+    from core.validators import normalize_instagram_url
+
+    assert normalize_instagram_url("@sociedad_rural.nc") == "https://instagram.com/sociedad_rural.nc"
+    with pytest.raises(ValueError):
+        normalize_instagram_url("@usuario invalido")
+    with pytest.raises(ValueError):
+        normalize_instagram_url("@")
+
+
+def test_admin_update_user_institucion_sincroniza_hacia_tabla_instituciones():
+    from types import SimpleNamespace
+    from fastapi import BackgroundTasks
+    from routers import admin_users
+    from schemas.users import UpdateUserRequest
+
+    target_uuid = "11111111-2222-3333-4444-555555555555"
+    captured = {}
+
+    class _FakeChain:
+        def __init__(self, table_name, op, payload=None):
+            self.table_name = table_name
+            self.op = op
+            self.payload = payload
+
+        def eq(self, *_a, **_kw):
+            return self
+
+        def execute(self):
+            if self.op == "select":
+                return MagicMock(
+                    data=[
+                        {
+                            "id": target_uuid,
+                            "rol": "INSTITUCION",
+                            "estado": "APROBADO",
+                            "es_admin_raiz": False,
+                        }
+                    ]
+                )
+            captured[self.table_name] = self.payload
+            return MagicMock(data=[{"id": target_uuid, **(self.payload or {})}])
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def select(self, *_a, **_kw):
+            return _FakeChain(self.name, "select")
+
+        def update(self, payload):
+            return _FakeChain(self.name, "update", payload)
+
+    fake_sb = MagicMock()
+    fake_sb.table.side_effect = lambda name: _FakeTable(name)
+
+    req = UpdateUserRequest(
+        nombre_apellido="Sociedad Rural del Norte",
+        telefono="3794727475",
+        municipio="San Luis del Palmar",
+        rubro="Asociación Civil",
+        email="contacto@srnc.org.ar",
+    )
+    fake_admin = SimpleNamespace(id="admin-1", email="admin@test.com")
+
+    with (
+        patch.object(admin_users, "supabase", fake_sb),
+        patch.object(admin_users, "_validar_proteccion_jerarquica_admin"),
+        patch.object(admin_users, "is_root_admin", return_value=False),
+    ):
+        res = admin_users.update_user_details(
+            user_id=target_uuid,
+            req=req,
+            request=MagicMock(),
+            background_tasks=BackgroundTasks(),
+            admin_user=fake_admin,
+        )
+
+    assert res["message"] == "Usuario actualizado"
+    assert "instituciones" in captured
+    inst_sync = captured["instituciones"]
+    assert inst_sync["denominacion"] == "Sociedad Rural del Norte"
+    assert inst_sync["telefono"] == "3794727475"
+    assert inst_sync["municipio"] == "San Luis del Palmar"
+    assert inst_sync["tipo_institucion"] == "Asociación Civil"
+    assert inst_sync["email"] == "contacto@srnc.org.ar"
+    assert "instagram_url" not in inst_sync
+    assert "logo_url" not in inst_sync
+
+

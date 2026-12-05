@@ -71,6 +71,28 @@ def normalize_social_url(v):
     return normalized
 
 
+def normalize_instagram_url(v):
+    """Normaliza URLs o @usuarios de Instagram (ej: '@sociedadruralnc' -> 'https://instagram.com/sociedadruralnc')."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        return v
+
+    raw = v.strip().strip('\t\n\r')
+    if not raw:
+        return None
+
+    if raw.startswith('@'):
+        handle = raw[1:].strip().strip('/')
+        if not handle or not re.match(r'^[A-Za-z0-9._]{1,30}$', handle):
+            raise ValueError(
+                "Usuario de Instagram inválido. Ingresá @usuario válido o el enlace completo (ej: https://instagram.com/tuinstitucion)."
+            )
+        raw = f"https://instagram.com/{handle}"
+
+    return normalize_social_url(raw)
+
+
 def normalize_whatsapp_url(v):
     """Normaliza URLs o números de WhatsApp."""
     if v is None:

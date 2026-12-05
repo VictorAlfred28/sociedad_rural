@@ -9,7 +9,7 @@ from fastapi import BackgroundTasks, HTTPException, Request
 
 from core.database import supabase
 from core.logging_utils import log_secure
-from core.validators import normalize_social_url
+from core.validators import normalize_instagram_url, normalize_social_url
 from schemas.institucion import (
     AltaEmpleadoInstitucionRequest,
     InstitucionDTO,
@@ -202,7 +202,7 @@ def crear_institucion(
 
     # Validar y normalizar redes sociales antes de crear el usuario en Auth
     try:
-        instagram_url_norm = normalize_social_url(dto.instagram_url) if dto.instagram_url else None
+        instagram_url_norm = normalize_instagram_url(dto.instagram_url) if dto.instagram_url else None
         facebook_url_norm = normalize_social_url(dto.facebook_url) if dto.facebook_url else None
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))

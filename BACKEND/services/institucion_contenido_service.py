@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import BackgroundTasks, HTTPException, Request
 
 from core.database import supabase
-from core.validators import normalize_social_url
+from core.validators import normalize_instagram_url, normalize_social_url
 from schemas.institucion_contenido import (
     ESTADOS_MODERACION_ADMIN,
     MAX_IMAGE_SIZE_MB,
@@ -79,6 +79,14 @@ def actualizar_informacion_institucion(
     info = obtener_institucion_aprobada(user_id)
     inst_ant = info["institucion"] or {}
     update_data = dto.dict(exclude_unset=True)
+
+    if not update_data:
+        return {"message": "Sin cambios", "institucion": inst_ant}
+
+    # Proteger columnas NOT NULL de public.instituciones ante valores vacíos enviados como None
+    for not_null_col in ("denominacion", "domicilio_fisico", "presidente_nombre"):
+        if not_null_col in update_data and not update_data[not_null_col]:
+            update_data.pop(not_null_col, None)
 
     if not update_data:
         return {"message": "Sin cambios", "institucion": inst_ant}
@@ -157,9 +165,17 @@ def actualizar_contacto_institucion(
     if not update_data:
         return {"message": "Sin cambios", "institucion": inst_ant}
 
+    # Proteger columnas NOT NULL de public.instituciones si llegan vacías desde el formulario
+    for not_null_col in ("telefono", "email", "domicilio_fisico"):
+        if not_null_col in update_data and not update_data[not_null_col]:
+            update_data.pop(not_null_col, None)
+
+    if not update_data:
+        return {"message": "Sin cambios", "institucion": inst_ant}
+
     try:
         if update_data.get("instagram_url"):
-            update_data["instagram_url"] = normalize_social_url(update_data["instagram_url"])
+            update_data["instagram_url"] = normalize_instagram_url(update_data["instagram_url"])
         if update_data.get("facebook_url"):
             update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"])
     except ValueError as ve:
