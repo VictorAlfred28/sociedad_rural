@@ -322,3 +322,160 @@ def test_ofertas_publicas_whatsapp_inheritance_and_opt_in():
     assert ofertas["of-heredado"]["whatsapp"] == "5493794222222"
     assert ofertas["of-sin-wa"]["whatsapp"] is None
     assert ofertas["of-sin-wa"]["comercio"]["telefono"] == "3794333333"
+
+
+def test_create_admin_already_been_registered_returns_400_not_500():
+    from types import SimpleNamespace
+    from core.security import get_current_superadmin
+
+    fake_superadmin = SimpleNamespace(id="467290c0-3061-4bab-930b-791236a824f1", email="root@test.com")
+    main.app.dependency_overrides[get_current_superadmin] = lambda: fake_superadmin
+    try:
+        def _fake_table(name):
+            tbl = MagicMock()
+            if name == "roles":
+                tbl.select.return_value.execute.return_value = MagicMock(
+                    data=[{"id": "r-adm", "nombre": "ADMINISTRADOR"}, {"id": "r-soc", "nombre": "SOCIO"}]
+                )
+            else:
+                tbl.select.return_value.eq.return_value.execute.return_value = MagicMock(data=[])
+            return tbl
+
+        client = TestClient(main.app)
+        with (
+            patch("routers.admin_users.supabase.table", side_effect=_fake_table),
+            patch(
+                "routers.admin_users.supabase.auth.admin.create_user",
+                side_effect=Exception("A user with this email address has already been registered"),
+            ),
+        ):
+            res = client.post(
+                "/api/admin/administradores",
+                json={
+                    "username": "nuevo_op",
+                    "email": "repetido@test.com",
+                    "password": "TempPassword123",
+                    "nombre_apellido": "Admin Prueba",
+                    "dni": "30111222",
+                    "rol": "ADMINISTRADOR",
+                },
+            )
+        assert res.status_code == 400
+        assert "ya está registrado" in res.json()["detail"].lower()
+    finally:
+        main.app.dependency_overrides.pop(get_current_superadmin, None)
+
+
+def test_create_admin_sets_email_verificado_true_and_handles_blank_dni():
+    from types import SimpleNamespace
+    from core.security import get_current_superadmin
+
+    fake_superadmin = SimpleNamespace(id="467290c0-3061-4bab-930b-791236a824f1", email="root@test.com")
+    main.app.dependency_overrides[get_current_superadmin] = lambda: fake_superadmin
+    inserted_profile = {}
+    try:
+        def _fake_table(name):
+            tbl = MagicMock()
+            if name == "roles":
+                tbl.select.return_value.execute.return_value = MagicMock(
+                    data=[{"id": "r-adm", "nombre": "ADMINISTRADOR"}, {"id": "r-soc", "nombre": "SOCIO"}]
+                )
+            elif name == "profiles":
+                tbl.select.return_value.eq.return_value.execute.return_value = MagicMock(data=[])
+
+                def _capture_insert(data):
+                    inserted_profile.update(data)
+                    return MagicMock(execute=MagicMock(return_value=MagicMock(data=[data])))
+
+                tbl.insert.side_effect = _capture_insert
+            else:
+                tbl.insert.return_value.execute.return_value = MagicMock(data=[{}])
+            return tbl
+
+        fake_auth_res = SimpleNamespace(user=SimpleNamespace(id="new-admin-uuid"))
+        client = TestClient(main.app)
+        with (
+            patch("routers.admin_users.supabase.table", side_effect=_fake_table),
+            patch("routers.admin_users.supabase.auth.admin.create_user", return_value=fake_auth_res),
+            patch("routers.admin_users.registrar_auditoria"),
+        ):
+            res = client.post(
+                "/api/admin/administradores",
+                json={
+                    "username": "op_nuevo",
+                    "email": "op_nuevo@test.com",
+                    "password": "TempPassword123",
+                    "nombre_apellido": "Operativo Nuevo",
+                    "dni": "   ",
+                    "rol": "ADMINISTRADOR",
+                },
+            )
+        assert res.status_code == 200
+        assert inserted_profile["email_verificado"] is True
+        assert inserted_profile["dni"] is None
+        assert inserted_profile["must_change_password"] is True
+    finally:
+        main.app.dependency_overrides.pop(get_current_superadmin, None)
+
+
+def test_promote_existing_socio_to_administrador_success():
+    from types import SimpleNamespace
+    from core.security import get_current_superadmin
+
+    fake_superadmin = SimpleNamespace(id="467290c0-3061-4bab-930b-791236a824f1", email="root@test.com")
+    target_uuid = "11111111-2222-3333-4444-555555555555"
+    main.app.dependency_overrides[get_current_superadmin] = lambda: fake_superadmin
+    updated_payload = {}
+    inserted_roles = []
+    try:
+        def _fake_table(name):
+            tbl = MagicMock()
+            if name == "roles":
+                tbl.select.return_value.execute.return_value = MagicMock(
+                    data=[{"id": "r-adm", "nombre": "ADMINISTRADOR"}, {"id": "r-soc", "nombre": "SOCIO"}]
+                )
+            elif name == "profiles":
+                tbl.select.return_value.eq.return_value.execute.return_value = MagicMock(
+                    data=[{
+                        "id": target_uuid,
+                        "nombre_apellido": "Socio Directivo",
+                        "email": "directivo@test.com",
+                        "dni": "28111222",
+                        "rol": "SOCIO",
+                        "estado": "APROBADO",
+                        "es_admin_raiz": False,
+                    }]
+                )
+                tbl.select.return_value.eq.return_value.neq.return_value.execute.return_value = MagicMock(data=[])
+
+                def _cap_update(data):
+                    updated_payload.update(data)
+                    return MagicMock(eq=MagicMock(return_value=MagicMock(execute=MagicMock(return_value=MagicMock(data=[data])))))
+
+                tbl.update.side_effect = _cap_update
+            elif name == "user_roles":
+                def _cap_role_insert(data):
+                    inserted_roles.append(data)
+                    return MagicMock(execute=MagicMock(return_value=MagicMock(data=[data])))
+
+                tbl.insert.side_effect = _cap_role_insert
+            return tbl
+
+        client = TestClient(main.app)
+        with (
+            patch("routers.admin_users.supabase.table", side_effect=_fake_table),
+            patch("routers.admin_users.get_user_role_names", return_value=["SOCIO"]),
+            patch("routers.admin_users.is_root_admin", side_effect=lambda uid, prof=None: uid == fake_superadmin.id),
+            patch("routers.admin_users.registrar_auditoria"),
+        ):
+            res = client.post(
+                "/api/admin/administradores/promover",
+                json={"user_id": target_uuid, "rol": "ADMINISTRADOR", "username": "directivo.admin"},
+            )
+        assert res.status_code == 200
+        assert updated_payload["rol"] == "ADMIN"
+        assert updated_payload["email_verificado"] is True
+        assert updated_payload["username"] == "directivo.admin"
+        assert any(r["role_id"] == "r-adm" for r in inserted_roles)
+    finally:
+        main.app.dependency_overrides.pop(get_current_superadmin, None)

@@ -38,6 +38,7 @@ EXPECTED_ROUTES = sorted([
     ("POST", "/api/change-password"),
     ("GET", "/api/admin/administradores"),
     ("POST", "/api/admin/administradores"),
+    ("POST", "/api/admin/administradores/promover"),
     ("PUT", "/api/admin/administradores/{user_id}/role"),
     ("DELETE", "/api/admin/administradores/{user_id}"),
     ("GET", "/api/admin/users/pending"),

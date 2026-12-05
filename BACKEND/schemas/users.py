@@ -91,6 +91,13 @@ class CreateAdminRequest(BaseModel):
     rol: str
 
 
+class PromoteAdminRequest(BaseModel):
+    user_id: Optional[str] = None
+    identificador: Optional[str] = None  # Email o DNI de un socio/usuario ya registrado
+    rol: str = "ADMINISTRADOR"
+    username: Optional[str] = None
+
+
 class UpdateAdminRoleRequest(BaseModel):
     rol: str
 

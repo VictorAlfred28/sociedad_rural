@@ -27,8 +27,21 @@ export default function GestionAdministradores() {
 
     // Form states
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [modalMode, setModalMode] = useState<'create' | 'promote'>('create');
+    const [modalError, setModalError] = useState('');
+    const [submitting, setSubmitting] = useState(false);
     const [formData, setFormData] = useState({
         username: '', email: '', password: '', nombre_apellido: '', dni: '', rol: 'ADMINISTRADOR'
+    });
+
+    // Promote existing user states
+    const [candidates, setCandidates] = useState<Array<{ id: string; nombre_apellido: string; email: string; dni?: string; rol: string; estado: string; username?: string }>>([]);
+    const [loadingCandidates, setLoadingCandidates] = useState(false);
+    const [candidateSearch, setCandidateSearch] = useState('');
+    const [promoteData, setPromoteData] = useState({
+        user_id: '',
+        rol: 'ADMINISTRADOR',
+        username: '',
     });
 
     // Reset Password States
@@ -61,26 +74,102 @@ export default function GestionAdministradores() {
         if (token) fetchAdmins();
     }, [token]);
 
+    const fetchCandidates = async () => {
+        if (!token) return;
+        try {
+            setLoadingCandidates(true);
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users`, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            const list = (data.users || []).filter(
+                (u: any) => u.estado === 'APROBADO' && u.rol !== 'ADMIN'
+            );
+            setCandidates(list);
+        } catch {
+            // Silencioso: el usuario igual puede reintentar
+        } finally {
+            setLoadingCandidates(false);
+        }
+    };
+
+    const openCreateModal = () => {
+        setModalMode('create');
+        setModalError('');
+        setCandidateSearch('');
+        setPromoteData({ user_id: '', rol: 'ADMINISTRADOR', username: '' });
+        setIsModalOpen(true);
+        void fetchCandidates();
+    };
+
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
+        setModalError('');
+        setSubmitting(true);
         try {
+            const payload = {
+                ...formData,
+                username: formData.username.trim(),
+                email: formData.email.trim().toLowerCase(),
+                nombre_apellido: formData.nombre_apellido.trim(),
+                dni: formData.dni.trim() || undefined,
+            };
             const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/administradores`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify(formData)
+                body: JSON.stringify(payload)
             });
             if (!resp.ok) {
-                const errorData = await resp.json();
+                const errorData = await resp.json().catch(() => ({}));
                 throw new Error(errorData.detail || 'Error al crear administrador');
             }
             setIsModalOpen(false);
             setFormData({ username: '', email: '', password: '', nombre_apellido: '', dni: '', rol: 'ADMINISTRADOR' });
             fetchAdmins();
         } catch (err: any) {
-            alert(err.message);
+            setModalError(err.message || 'Error al crear administrador');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handlePromote = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setModalError('');
+        if (!promoteData.user_id) {
+            setModalError('Seleccioná un usuario registrado de la lista.');
+            return;
+        }
+        setSubmitting(true);
+        try {
+            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/administradores/promover`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    user_id: promoteData.user_id,
+                    rol: promoteData.rol,
+                    username: promoteData.username.trim() || undefined,
+                })
+            });
+            if (!resp.ok) {
+                const errorData = await resp.json().catch(() => ({}));
+                throw new Error(errorData.detail || 'Error al promover usuario');
+            }
+            setIsModalOpen(false);
+            setPromoteData({ user_id: '', rol: 'ADMINISTRADOR', username: '' });
+            setCandidateSearch('');
+            fetchAdmins();
+        } catch (err: any) {
+            setModalError(err.message || 'Error al promover usuario');
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -207,7 +296,7 @@ export default function GestionAdministradores() {
                     <p className="text-sm text-slate-400 mt-1">Administra los accesos de nivel SUPERADMIN y ADMINISTRADOR.</p>
                 </div>
                 <button
-                    onClick={() => setIsModalOpen(true)}
+                    onClick={openCreateModal}
                     className="bg-admin-accent hover:bg-admin-accent/90 text-white px-4 py-2 font-bold rounded-xl flex items-center gap-2 transition"
                 >
                     <span className="material-symbols-outlined">add</span>
@@ -332,49 +421,162 @@ export default function GestionAdministradores() {
                 </div>
             )}
 
-            {/* Creacion Modal */}
+            {/* Creacion / Promocion Modal */}
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-                    <div className="bg-admin-card w-full max-w-md rounded-2xl border border-admin-border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                        <div className="p-6 border-b border-admin-border flex justify-between items-center">
-                            <h3 className="text-lg font-bold text-admin-text">Nuevo Administrador</h3>
-                            <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white"><span className="material-symbols-outlined">close</span></button>
+                    <div className="bg-admin-card w-full max-w-md rounded-2xl border border-admin-border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
+                        <div className="p-6 pb-4 border-b border-admin-border">
+                            <div className="flex justify-between items-center mb-4">
+                                <h3 className="text-lg font-bold text-admin-text">Nuevo Administrador</h3>
+                                <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white"><span className="material-symbols-outlined">close</span></button>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900/70 border border-admin-border">
+                                <button
+                                    type="button"
+                                    onClick={() => { setModalMode('create'); setModalError(''); }}
+                                    className={`py-2 px-3 rounded-lg text-xs font-bold transition ${modalMode === 'create' ? 'bg-admin-accent text-white shadow' : 'text-slate-400 hover:text-white'}`}
+                                >
+                                    Crear cuenta nueva
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => { setModalMode('promote'); setModalError(''); if (candidates.length === 0) void fetchCandidates(); }}
+                                    className={`py-2 px-3 rounded-lg text-xs font-bold transition ${modalMode === 'promote' ? 'bg-admin-accent text-white shadow' : 'text-slate-400 hover:text-white'}`}
+                                >
+                                    Promover existente
+                                </button>
+                            </div>
                         </div>
-                        <form onSubmit={handleCreate} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nombre Completo</label>
-                                <input required value={formData.nombre_apellido} onChange={e => setFormData({ ...formData, nombre_apellido: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Usuario</label>
-                                    <input required value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
+
+                        <div className="overflow-y-auto p-6 space-y-4">
+                            {modalError && (
+                                <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs leading-relaxed">
+                                    <p className="font-semibold">{modalError}</p>
+                                    {modalMode === 'create' && modalError.toLowerCase().includes('promover') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setModalMode('promote');
+                                                setModalError('');
+                                                setCandidateSearch(formData.email || formData.dni || '');
+                                                if (candidates.length === 0) void fetchCandidates();
+                                            }}
+                                            className="mt-2 inline-flex items-center gap-1 text-emerald-300 underline font-bold"
+                                        >
+                                            Ir a &quot;Promover existente&quot; con estos datos
+                                        </button>
+                                    )}
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">DNI</label>
-                                    <input required value={formData.dni} onChange={e => setFormData({ ...formData, dni: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Email</label>
-                                <input required type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Contraseña Temporal</label>
-                                <input required type="text" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nivel de Acceso</label>
-                                <select value={formData.rol} onChange={e => setFormData({ ...formData, rol: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl shadow-sm focus:ring-admin-accent focus:border-admin-accent">
-                                    <option value="ADMINISTRADOR">Administrador Operativo</option>
-                                    <option value="SUPERADMIN">SuperAdministrador (Raíz)</option>
-                                </select>
-                            </div>
-                            <div className="pt-4 flex justify-end gap-3">
-                                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 rounded-xl text-slate-400 hover:text-white font-bold transition">Cancelar</button>
-                                <button type="submit" className="px-4 py-2 bg-admin-accent text-white font-bold rounded-xl hover:bg-admin-accent/90 transition shadow-lg shadow-admin-accent/20">Crear Acceso</button>
-                            </div>
-                        </form>
+                            )}
+
+                            {modalMode === 'create' ? (
+                                <form onSubmit={handleCreate} className="space-y-4">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nombre Completo</label>
+                                        <input required value={formData.nombre_apellido} onChange={e => setFormData({ ...formData, nombre_apellido: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Usuario</label>
+                                            <input required value={formData.username} onChange={e => setFormData({ ...formData, username: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">DNI</label>
+                                            <input required value={formData.dni} onChange={e => setFormData({ ...formData, dni: e.target.value.replace(/\D/g, '').slice(0, 11) })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Email</label>
+                                        <input required type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Contraseña Temporal</label>
+                                        <input required minLength={6} type="text" value={formData.password} onChange={e => setFormData({ ...formData, password: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent" />
+                                        <p className="text-[11px] text-slate-400 mt-1">Mínimo 6 caracteres. Se pedirá cambiarla al primer ingreso.</p>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nivel de Acceso</label>
+                                        <select value={formData.rol} onChange={e => setFormData({ ...formData, rol: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl shadow-sm focus:ring-admin-accent focus:border-admin-accent">
+                                            <option value="ADMINISTRADOR">Administrador Operativo</option>
+                                            <option value="SUPERADMIN">SuperAdministrador (Raíz)</option>
+                                        </select>
+                                    </div>
+                                    <div className="pt-2 flex justify-end gap-3">
+                                        <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 rounded-xl text-slate-400 hover:text-white font-bold transition">Cancelar</button>
+                                        <button type="submit" disabled={submitting} className="px-4 py-2 bg-admin-accent text-white font-bold rounded-xl hover:bg-admin-accent/90 transition shadow-lg shadow-admin-accent/20 disabled:opacity-60">
+                                            {submitting ? 'Creando...' : 'Crear Acceso'}
+                                        </button>
+                                    </div>
+                                </form>
+                            ) : (
+                                <form onSubmit={handlePromote} className="space-y-4">
+                                    <p className="text-xs text-slate-400 leading-relaxed">
+                                        Otorgá acceso de Administrador a un usuario ya aprobado conservando su correo, contraseña e historial actual.
+                                    </p>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Buscar usuario (nombre, email o DNI)</label>
+                                        <input
+                                            type="text"
+                                            value={candidateSearch}
+                                            onChange={e => setCandidateSearch(e.target.value)}
+                                            placeholder="Escribí para filtrar..."
+                                            className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Seleccionar usuario aprobado</label>
+                                        <select
+                                            required
+                                            value={promoteData.user_id}
+                                            onChange={e => setPromoteData({ ...promoteData, user_id: e.target.value })}
+                                            className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl shadow-sm focus:ring-admin-accent focus:border-admin-accent"
+                                        >
+                                            <option value="">
+                                                {loadingCandidates ? 'Cargando usuarios...' : '-- Elegí un usuario --'}
+                                            </option>
+                                            {candidates
+                                                .filter(c => {
+                                                    const q = candidateSearch.trim().toLowerCase();
+                                                    if (!q) return true;
+                                                    return (
+                                                        (c.nombre_apellido || '').toLowerCase().includes(q) ||
+                                                        (c.email || '').toLowerCase().includes(q) ||
+                                                        (c.dni || '').toLowerCase().includes(q)
+                                                    );
+                                                })
+                                                .map(c => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.nombre_apellido} — {c.email} ({c.rol})
+                                                    </option>
+                                                ))}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nombre de Usuario Admin (Opcional)</label>
+                                        <input
+                                            type="text"
+                                            value={promoteData.username}
+                                            onChange={e => setPromoteData({ ...promoteData, username: e.target.value })}
+                                            placeholder="Ej: juan.admin"
+                                            className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl focus:ring-2 focus:ring-admin-accent"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nivel de Acceso</label>
+                                        <select value={promoteData.rol} onChange={e => setPromoteData({ ...promoteData, rol: e.target.value })} className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl shadow-sm focus:ring-admin-accent focus:border-admin-accent">
+                                            <option value="ADMINISTRADOR">Administrador Operativo</option>
+                                            <option value="SUPERADMIN">SuperAdministrador (Raíz)</option>
+                                        </select>
+                                    </div>
+                                    <div className="pt-2 flex justify-end gap-3">
+                                        <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 rounded-xl text-slate-400 hover:text-white font-bold transition">Cancelar</button>
+                                        <button type="submit" disabled={submitting} className="px-4 py-2 bg-admin-accent text-white font-bold rounded-xl hover:bg-admin-accent/90 transition shadow-lg shadow-admin-accent/20 disabled:opacity-60">
+                                            {submitting ? 'Otorgando...' : 'Otorgar Acceso'}
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
                     </div>
                 </div>
             )}

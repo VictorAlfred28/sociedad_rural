@@ -20,6 +20,7 @@ from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telef
 from schemas.auth import ResetPasswordRequest
 from schemas.users import (
     CreateAdminRequest,
+    PromoteAdminRequest,
     UpdateAdminRoleRequest,
     UpdateGraciaRequest,
     UpdateUserRequest,
@@ -118,75 +119,163 @@ def create_administrador(
     superadmin_user=Depends(get_current_superadmin),
 ):
     try:
-        rol_asignar = req.rol.upper()
+        rol_asignar = (req.rol or "").strip().upper()
         if rol_asignar not in ["SUPERADMIN", "ADMINISTRADOR"]:
             raise HTTPException(status_code=400, detail="Rol inválido")
 
+        if rol_asignar == "SUPERADMIN" and not is_root_admin(superadmin_user.id):
+            raise HTTPException(
+                status_code=403,
+                detail="Solo el Administrador Raíz puede crear cuentas SUPERADMIN.",
+            )
+
+        username_norm = (req.username or "").strip()
+        email_norm = str(req.email).strip().lower()
+        nombre_norm = (req.nombre_apellido or "").strip()
+        dni_clean = (req.dni or "").strip().replace(".", "").replace("-", "")
+        dni_norm = dni_clean if dni_clean else None
+        password_raw = req.password or ""
+
+        if not username_norm or not nombre_norm:
+            raise HTTPException(
+                status_code=400,
+                detail="Nombre completo y nombre de usuario son obligatorios.",
+            )
+
+        if len(password_raw) < 6:
+            raise HTTPException(
+                status_code=400,
+                detail="La contraseña temporal debe tener al menos 6 caracteres.",
+            )
+
         # Get Role IDs
         roles_res = supabase.table("roles").select("*").execute()
-        roles_map = {r["nombre"]: r["id"] for r in roles_res.data}
+        roles_map = {r["nombre"]: r["id"] for r in (roles_res.data or [])}
+        if rol_asignar not in roles_map:
+            raise HTTPException(
+                status_code=500, detail="Rol no configurado en la base de datos."
+            )
 
-        # Validar Username unico
-        existing = (
+        # Validar Username único
+        existing_user = (
             supabase.table("profiles")
             .select("id")
-            .eq("username", req.username)
+            .eq("username", username_norm)
             .execute()
         )
-        if existing.data:
+        if existing_user.data:
             raise HTTPException(
-                status_code=400, detail="El nombre de usuario ya existe"
+                status_code=400, detail="El nombre de usuario ya existe."
             )
+
+        # Validar Email único en profiles antes de llamar a Auth
+        existing_email = (
+            supabase.table("profiles")
+            .select("id")
+            .eq("email", email_norm)
+            .execute()
+        )
+        if existing_email.data:
+            raise HTTPException(
+                status_code=400,
+                detail="El correo electrónico ya está registrado en el sistema. Si querés otorgar acceso de administrador a un usuario existente, usá 'Promover usuario existente'.",
+            )
+
+        # Validar DNI único en profiles (si fue informado)
+        if dni_norm:
+            existing_dni = (
+                supabase.table("profiles")
+                .select("id")
+                .eq("dni", dni_norm)
+                .execute()
+            )
+            if existing_dni.data:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El DNI ya está registrado en el sistema. Si la persona ya es socio, usá 'Promover usuario existente'.",
+                )
 
         # 1. Crear en Auth
         try:
             auth_res = supabase.auth.admin.create_user(
-                {"email": req.email, "password": req.password, "email_confirm": True}
+                {"email": email_norm, "password": password_raw, "email_confirm": True}
             )
             user_id = auth_res.user.id
         except Exception as e:
+            err_low = str(e).lower()
+            logger.warning(f"[CREATE_ADMIN] Error en Supabase Auth para {email_norm}: {e}")
             if (
-                "already registered" in str(e).lower()
-                or "already exists" in str(e).lower()
+                "already been registered" in err_low
+                or "already registered" in err_low
+                or "already exists" in err_low
+                or "email_exists" in err_low
             ):
                 raise HTTPException(
-                    status_code=400, detail="El correo electrónico ya está registrado"
+                    status_code=400,
+                    detail="El correo electrónico ya está registrado en el sistema. Si querés darle acceso de administrador a ese usuario, usá 'Promover usuario existente'.",
                 )
-            raise HTTPException(status_code=500, detail="Error interno del servidor")
+            if "password" in err_low:
+                raise HTTPException(
+                    status_code=400,
+                    detail="La contraseña temporal no cumple los requisitos mínimos de seguridad (mínimo 6 caracteres).",
+                )
+            raise HTTPException(
+                status_code=500, detail="Error interno al crear credenciales de acceso."
+            )
 
-        # 2. Crear Perfil
+        # 2. Crear Perfil (email_verificado=True para permitir login inmediato)
         profile_data = {
             "id": user_id,
-            "username": req.username,
-            "dni": req.dni,
-            "email": req.email,
-            "nombre_apellido": req.nombre_apellido,
+            "username": username_norm,
+            "dni": dni_norm,
+            "email": email_norm,
+            "nombre_apellido": nombre_norm,
             "rol": "ADMIN",  # Rol base retrocompatible
             "estado": "APROBADO",
-            "password_changed": True,
+            "email_verificado": True,
+            "password_changed": False,
+            "must_change_password": True,
+            "registration_source": "admin",
         }
 
         try:
             supabase.table("profiles").insert(profile_data).execute()
         except Exception as e:
-            supabase.auth.admin.delete_user(user_id)
+            logger.error(f"[CREATE_ADMIN] Error insertando profile para {email_norm}: {e}")
+            try:
+                supabase.auth.admin.delete_user(user_id)
+            except Exception:
+                pass
+            err_low = str(e).lower()
+            if "profiles_dni_key" in err_low:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El DNI ya está registrado en el sistema. Usá 'Promover usuario existente'.",
+                )
+            if "profiles_email_key" in err_low:
+                raise HTTPException(
+                    status_code=400,
+                    detail="El correo electrónico ya está registrado en el sistema.",
+                )
+            if "profiles_username_key" in err_low:
+                raise HTTPException(
+                    status_code=400, detail="El nombre de usuario ya existe."
+                )
             raise HTTPException(
-                status_code=500, detail="Error interno del servidor"
+                status_code=500, detail="Error interno del servidor al crear el perfil."
             )
 
         # 3. Asignar Roles
         try:
-            # Rol admin solicitado
             supabase.table("user_roles").insert(
                 {"user_id": user_id, "role_id": roles_map[rol_asignar]}
             ).execute()
-            # Todos los admins también son SOCIOS
-            supabase.table("user_roles").insert(
-                {"user_id": user_id, "role_id": roles_map["SOCIO"]}
-            ).execute()
+            if "SOCIO" in roles_map:
+                supabase.table("user_roles").insert(
+                    {"user_id": user_id, "role_id": roles_map["SOCIO"]}
+                ).execute()
         except Exception as e:
-            logger.error(f"Error: {e}")
-            pass  # Si falla no revertimos todo, quizas solo el rol. Lo dejamos así.
+            logger.error(f"[CREATE_ADMIN] Error asignando user_roles para {user_id}: {e}")
 
         background_tasks.add_task(
             registrar_auditoria,
@@ -202,10 +291,147 @@ def create_administrador(
             request=request,
         )
 
-        return {"message": "Administrador creado exitosamente"}
+        return {"message": "Administrador creado exitosamente", "user_id": user_id}
     except HTTPException as e:
         raise e
     except Exception as e:
+        logger.error(f"[CREATE_ADMIN] Error inesperado: {e}")
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+@router.post("/api/admin/administradores/promover")
+def promote_user_to_administrador(
+    req: PromoteAdminRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    superadmin_user=Depends(get_current_superadmin),
+):
+    """
+    Otorga permisos de Administrador Operativo (o SUPERADMIN, solo desde Admin Raíz)
+    a un usuario/socio ya registrado, preservando su historial, número de socio y contraseña.
+    """
+    try:
+        rol_asignar = (req.rol or "ADMINISTRADOR").strip().upper()
+        if rol_asignar not in ["SUPERADMIN", "ADMINISTRADOR"]:
+            raise HTTPException(status_code=400, detail="Rol inválido.")
+
+        if rol_asignar == "SUPERADMIN" and not is_root_admin(superadmin_user.id):
+            raise HTTPException(
+                status_code=403,
+                detail="Solo el Administrador Raíz puede otorgar el rol SUPERADMIN.",
+            )
+
+        target_profile = None
+        if req.user_id:
+            try:
+                uuid.UUID(str(req.user_id))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="ID de usuario inválido.")
+            res = supabase.table("profiles").select("*").eq("id", str(req.user_id)).execute()
+            target_profile = res.data[0] if res.data else None
+        elif req.identificador and req.identificador.strip():
+            ident = req.identificador.strip()
+            if "@" in ident:
+                res = supabase.table("profiles").select("*").eq("email", ident.lower()).execute()
+                target_profile = res.data[0] if res.data else None
+            else:
+                dni_clean = ident.replace(".", "").replace("-", "")
+                res = supabase.table("profiles").select("*").eq("dni", dni_clean).execute()
+                target_profile = res.data[0] if res.data else None
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Debés seleccionar un usuario o ingresar su correo electrónico / DNI.",
+            )
+
+        if not target_profile:
+            raise HTTPException(
+                status_code=404,
+                detail="No se encontró ningún usuario registrado con esos datos.",
+            )
+
+        target_id = target_profile["id"]
+        _validar_proteccion_jerarquica_admin(
+            actor_id=superadmin_user.id,
+            target_id=target_id,
+            target_profile=target_profile,
+        )
+
+        if target_profile.get("estado") != "APROBADO":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Solo se puede promover a usuarios en estado APROBADO (estado actual: {target_profile.get('estado')}).",
+            )
+
+        existing_roles = get_user_role_names(target_id)
+        if "SUPERADMIN" in existing_roles or "ADMINISTRADOR" in existing_roles:
+            raise HTTPException(
+                status_code=400,
+                detail="Este usuario ya cuenta con permisos de administrador.",
+            )
+
+        roles_res = supabase.table("roles").select("*").execute()
+        roles_map = {r["nombre"]: r["id"] for r in (roles_res.data or [])}
+        if rol_asignar not in roles_map:
+            raise HTTPException(
+                status_code=500, detail="Rol no configurado en la base de datos."
+            )
+
+        profile_update: dict = {
+            "rol": "ADMIN",
+            "email_verificado": True,
+        }
+        username_norm = (req.username or "").strip()
+        if username_norm and username_norm != target_profile.get("username"):
+            dup_u = (
+                supabase.table("profiles")
+                .select("id")
+                .eq("username", username_norm)
+                .neq("id", target_id)
+                .execute()
+            )
+            if dup_u.data:
+                raise HTTPException(
+                    status_code=400, detail="El nombre de usuario elegido ya existe."
+                )
+            profile_update["username"] = username_norm
+
+        supabase.table("profiles").update(profile_update).eq("id", target_id).execute()
+
+        # Insertar rol administrativo preservando rol SOCIO
+        supabase.table("user_roles").insert(
+            {"user_id": target_id, "role_id": roles_map[rol_asignar]}
+        ).execute()
+        if "SOCIO" in roles_map and "SOCIO" not in existing_roles:
+            try:
+                supabase.table("user_roles").insert(
+                    {"user_id": target_id, "role_id": roles_map["SOCIO"]}
+                ).execute()
+            except Exception:
+                pass
+
+        background_tasks.add_task(
+            registrar_auditoria,
+            usuario_id=superadmin_user.id,
+            email_usuario=superadmin_user.email,
+            rol_usuario="SUPERADMIN",
+            accion="PROMOTE_ADMIN",
+            tabla="profiles",
+            registro_id=target_id,
+            datos_anteriores={"rol": target_profile.get("rol"), "user_roles": existing_roles},
+            datos_nuevos={"rol": "ADMIN", "rol_asignado": rol_asignar, **profile_update},
+            modulo="Gestión de Administradores",
+            request=request,
+        )
+
+        return {
+            "message": f"Acceso de {rol_asignar} otorgado correctamente a {target_profile.get('nombre_apellido')}.",
+            "user_id": target_id,
+        }
+    except HTTPException as e:
+        raise e
+    except Exception as e:
+        logger.error(f"[PROMOTE_ADMIN] Error inesperado: {e}")
         raise HTTPException(status_code=500, detail="Error interno del servidor")
 
 
