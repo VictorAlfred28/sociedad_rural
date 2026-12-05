@@ -28,7 +28,7 @@ const config: CapacitorConfig = {
       showSpinner: true,
       androidSpinnerStyle: 'large',
       iosSpinnerStyle: 'large',
-      spinnerColor: '#ffffff',
+      spinnerColor: '#245b31',
       splashFullScreen: true,
       splashImmersive: true,
     },

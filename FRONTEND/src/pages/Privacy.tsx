@@ -56,7 +56,7 @@ export default function Privacy() {
 
       <h2>7. Contacto</h2>
       <p>
-        📧 soporte@sociedadruraldelnorte.agentech.ar
+        📧 victoralfredo2498@gmail.com
       </p>
 
       <hr />

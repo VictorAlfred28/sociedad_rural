@@ -22,7 +22,7 @@ export default function DeleteData() {
         </p>
 
         <p className="font-semibold mb-4">
-          soporte@sociedadruraldelnorte.agentech.ar
+          victoralfredo2498@gmail.com
         </p>
 
         <p className="mb-4">

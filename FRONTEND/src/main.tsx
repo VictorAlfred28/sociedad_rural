@@ -7,26 +7,26 @@ import { ThemeProvider } from './context/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
 import './index.css';
 
-import * as Sentry from '@sentry/react';
-import * as SentryCapacitor from '@sentry/capacitor';
+const SENTRY_DSN = (import.meta.env.VITE_SENTRY_DSN || '').trim();
 
-const SENTRY_DSN = 'TU_DSN_DE_SENTRY_AQUI'; // TODO: Reemplazar con el DSN proporcionado por Sentry
-
-// Inicializar Sentry solo si hay un DSN válido (evita crash en Android por DSN inválido)
+// Cargar e inicializar Sentry de forma diferida solo si existe un DSN válido en entorno
+// (evita cargar ~150 KB del SDK en el arranque inicial cuando Sentry no está configurado).
 if (SENTRY_DSN && SENTRY_DSN !== 'TU_DSN_DE_SENTRY_AQUI') {
-  SentryCapacitor.init(
-    {
-      dsn: SENTRY_DSN,
-      integrations: [
-        Sentry.browserTracingIntegration(),
-        Sentry.replayIntegration(),
-      ],
-      tracesSampleRate: 1.0,
-      replaysSessionSampleRate: 0.1,
-      replaysOnErrorSampleRate: 1.0,
-    },
-    Sentry.init
-  );
+  void Promise.all([import('@sentry/react'), import('@sentry/capacitor')])
+    .then(([Sentry, SentryCapacitor]) => {
+      SentryCapacitor.init(
+        {
+          dsn: SENTRY_DSN,
+          integrations: [
+            Sentry.browserTracingIntegration(),
+            Sentry.replayIntegration(),
+          ],
+          tracesSampleRate: 0.2,
+        },
+        Sentry.init
+      );
+    })
+    .catch(() => {});
 }
 
 // Global QueryClient — configured for mobile PWA/Capacitor patterns
