@@ -7,6 +7,7 @@ import GestionDependientes from '../components/GestionDependientes';
 import { motion } from 'framer-motion';
 import paisaje from '../assets/paisaje.webp';
 import { sanitizePhone } from '../utils/validations';
+import { compressImage } from '../utils/compressImage';
 
 export default function Perfil() {
   const { user, token, logout, updateUser } = useAuth();
@@ -81,10 +82,11 @@ export default function Perfil() {
     setLoading(true);
     setStatusMsg({ type: 'info', text: 'Subiendo foto...' });
 
-    const formData = new FormData();
-    formData.append('file', logoFile);
-
     try {
+      const compressedPhoto = await compressImage(logoFile, 640, 640, 0.82, 150);
+      const formData = new FormData();
+      formData.append('file', compressedPhoto);
+
       const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/perfil/foto`, {
         method: 'POST',
         headers: {

@@ -10,6 +10,7 @@ from core.config import BASE_DIR, SUPABASE_URL, TZ_ARGENTINA, ESTADOS_ACTIVOS
 from core.database import supabase
 from core.security import get_current_user, get_current_admin, require_titular
 from services.audit_service import registrar_auditoria
+from services.image_optimizer import optimizar_imagen_para_storage
 from services.push_service import enviar_notificacion_push_inapp
 from services.whatsapp_service import enviar_whatsapp
 from schemas.pagos import PagoActionRequest, CuotaUpdate, CuotasUpdateRequest
@@ -60,9 +61,15 @@ async def subir_comprobante(
         # Guardar en storage (usamos un bucket "recibos" o "comprobantes-pagos")
         bucket_name = "comprobantes-pagos"
 
-        # Subir archivo
-        file_bytes = await file.read()
-        file_ext = file.filename.split(".")[-1]
+        # Subir archivo (si es imagen se comprime a WebP nítido; si es PDF se conserva intacto)
+        raw_bytes = await file.read()
+        file_bytes, file_ext, content_type = optimizar_imagen_para_storage(
+            raw_bytes,
+            filename=file.filename,
+            content_type=file.content_type,
+            max_dim=1600,
+            quality=82,
+        )
         filename = f"{current_user.id}_{anio}_{mes}_{uuid4().hex[:6]}.{file_ext}"
 
         try:
@@ -73,7 +80,7 @@ async def subir_comprobante(
         supabase.storage.from_(bucket_name).upload(
             file=file_bytes,
             path=filename,
-            file_options={"content-type": file.content_type},
+            file_options={"content-type": content_type},
         )
         url_publica = supabase.storage.from_(bucket_name).get_public_url(filename)
 

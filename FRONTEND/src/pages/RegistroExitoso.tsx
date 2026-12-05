@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
+import { compressImage } from '../utils/compressImage';
 
 const API = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
 
@@ -87,10 +88,13 @@ export default function RegistroExitoso() {
 
     setUploading(true);
     try {
+      const fileToSend = selectedFile.type.startsWith('image/')
+        ? await compressImage(selectedFile, 1600, 1600, 0.84, 250)
+        : selectedFile;
       const formData = new FormData();
       formData.append('user_id', regData.user_id);
       formData.append('email', regData.email);
-      formData.append('file', selectedFile);
+      formData.append('file', fileToSend);
 
       const resp = await fetch(`${API}/api/inscripcion/comprobante`, {
         method: 'POST',

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { parseBackendError } from '../utils/validations';
+import { compressImage } from '../utils/compressImage';
 import toast from 'react-hot-toast';
 
 export default function RegistroPaso2() {
@@ -116,13 +117,16 @@ export default function RegistroPaso2() {
     } else {
       if (esEstudiante && studentCertificate) {
         isMultipart = true;
+        const certToSend = studentCertificate.type.startsWith('image/')
+          ? await compressImage(studentCertificate, 1600, 1600, 0.84, 250)
+          : studentCertificate;
         const formDataObj = new FormData();
         Object.entries(payload).forEach(([key, val]) => {
           if (val !== undefined && val !== null) {
             formDataObj.append(key, String(val));
           }
         });
-        formDataObj.append('studentCertificate', studentCertificate);
+        formDataObj.append('studentCertificate', certToSend);
         bodyData = formDataObj;
       } else {
         bodyData = JSON.stringify(payload);

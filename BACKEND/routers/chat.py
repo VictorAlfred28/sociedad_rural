@@ -8,6 +8,7 @@ from core.database import supabase
 from core.rate_limit import limiter
 from core.security import get_current_user
 from schemas.soporte import ChatRequest, ChatbotSoporteRequest
+from services.image_optimizer import optimizar_imagen_para_storage
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Chat"])
@@ -35,15 +36,21 @@ async def upload_chat_image(
 ):
     """Sube una imagen temporal para que la IA la analice"""
     try:
-        file_content = await file.read()
-        file_ext = file.filename.split(".")[-1]
+        raw_content = await file.read()
+        file_content, file_ext, content_type = optimizar_imagen_para_storage(
+            raw_content,
+            filename=file.filename,
+            content_type=file.content_type,
+            max_dim=1200,
+            quality=80,
+        )
         # Ruta temporal con prefijo 'temp_'
         path = f"temp_{current_user.id}_{uuid4().hex}.{file_ext}"
 
         supabase.storage.from_("chat-images").upload(
             path=path,
             file=file_content,
-            file_options={"content-type": file.content_type, "upsert": "true"},
+            file_options={"content-type": content_type, "upsert": "true"},
         )
 
         # URL Pública (asumiendo que el bucket es público para que OpenAI la vea)

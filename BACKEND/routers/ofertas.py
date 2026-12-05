@@ -12,6 +12,7 @@ from core.config import SUPABASE_URL, TZ_ARGENTINA
 from core.database import supabase
 from core.rate_limit import limiter
 from core.security import get_current_user, _get_user_from_bearer
+from services.image_optimizer import optimizar_imagen_para_storage
 from services.push_service import enviar_notificacion_push_inapp, enviar_push_segmentado
 from schemas.ofertas import (
     OfertaRequest,
@@ -171,8 +172,14 @@ async def upload_oferta_foto(
     Sube una foto de oferta al bucket 'ofertas'.
     """
     try:
-        file_content = await file.read()
-        file_ext = file.filename.split(".")[-1]
+        raw_content = await file.read()
+        file_content, file_ext, content_type = optimizar_imagen_para_storage(
+            raw_content,
+            filename=file.filename,
+            content_type=file.content_type,
+            max_dim=1200,
+            quality=82,
+        )
         # Usamos UUID para evitar colisiones si el mismo comercio sube varias ofertas
         filename = f"{current_user.id}/{uuid4().hex}.{file_ext}"
 
@@ -195,7 +202,7 @@ async def upload_oferta_foto(
             res_storage = supabase.storage.from_("business-logos").upload(
                 path=filename,
                 file=file_content,
-                file_options={"content-type": file.content_type, "upsert": "true"},
+                file_options={"content-type": content_type, "upsert": "true"},
             )
             logger.info(f"Offer image upload result: {res_storage}")
         except Exception as storage_err:

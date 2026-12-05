@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { MessageSquare, X, Send, User, ChevronRight, Info, Calendar, CreditCard, Gift, Loader2, Image as ImageIcon, Paperclip, Trash2, Copy, Check, Languages } from 'lucide-react';
 import avatarImg from '../assets/vaquita.webp';
 import { useAuth } from '../context/AuthContext';
+import { compressImage } from '../utils/compressImage';
 
 interface Message {
     id: string;
@@ -304,10 +305,11 @@ export const Chatbot: React.FC = () => {
         }
 
         setIsUploadingImage(true);
-        const formData = new FormData();
-        formData.append('file', file);
-
         try {
+            const compressedFile = await compressImage(file, 1200, 1200, 0.80, 200);
+            const formData = new FormData();
+            formData.append('file', compressedFile);
+
             const apiUrl = import.meta.env.VITE_API_URL || 'https://backend.agentech.ar';
             const response = await fetch(`${apiUrl}/api/chat/upload-image`, {
                 method: 'POST',

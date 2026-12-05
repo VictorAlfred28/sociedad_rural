@@ -1,40 +1,49 @@
 /**
- * compressImage — Client-side image compression utility.
- * Reduces file size before upload without losing significant visual quality.
- * Uses Canvas API (available on all modern browsers + WebView).
+ * compressImage — Compresión client-side a WebP (con fallback JPEG/PNG).
+ * Reduce drásticamente el peso antes de subir en redes móviles 4G preservando calidad y transparencia.
  *
- * @param file      - Original File object
- * @param maxWidth  - Max width in px (default 1200)
- * @param maxHeight - Max height in px (default 1200)
- * @param quality   - JPEG quality 0-1 (default 0.82)
- * @param maxSizeKB - Abort compression if result > maxSizeKB (default 800KB)
+ * @param file      - Archivo original (si no es imagen, ej. PDF, se retorna sin modificar)
+ * @param maxWidth  - Ancho máximo en px (default 1200)
+ * @param maxHeight - Alto máximo en px (default 1200)
+ * @param quality   - Calidad WebP/JPEG 0-1 (default 0.82)
+ * @param maxSizeKB - Si ya es WebP y pesa <= maxSizeKB, se omite recompresión (default 200KB)
  */
 export async function compressImage(
   file: File,
   maxWidth = 1200,
   maxHeight = 1200,
   quality = 0.82,
-  maxSizeKB = 800
+  maxSizeKB = 200
 ): Promise<File> {
-  // Only compress images
-  if (!file.type.startsWith('image/')) return file;
-  // If already small enough, skip compression
-  if (file.size <= maxSizeKB * 1024) return file;
+  // Solo comprimir imágenes (PDFs y otros documentos se dejan intactos)
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+  // Si ya es WebP liviano, no recomprimir
+  if (file.type === 'image/webp' && file.size <= maxSizeKB * 1024) return file;
 
   return new Promise((resolve) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
 
+    const replaceExt = (name: string, ext: string) =>
+      name.includes('.') ? `${name.slice(0, name.lastIndexOf('.'))}.${ext}` : `${name}.${ext}`;
+
     img.onload = () => {
       URL.revokeObjectURL(url);
 
       let { width, height } = img;
+      let resized = false;
 
-      // Calculate scaled dimensions maintaining aspect ratio
       if (width > maxWidth || height > maxHeight) {
         const ratio = Math.min(maxWidth / width, maxHeight / height);
         width = Math.round(width * ratio);
         height = Math.round(height * ratio);
+        resized = true;
+      }
+
+      // Si no se redimensionó y ya es muy liviano (< 80 KB), devolver original
+      if (!resized && file.size <= 80 * 1024) {
+        resolve(file);
+        return;
       }
 
       const canvas = document.createElement('canvas');
@@ -44,30 +53,65 @@ export async function compressImage(
       const ctx = canvas.getContext('2d');
       if (!ctx) { resolve(file); return; }
 
-      // White background (for transparent PNGs converted to JPEG)
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, height);
+      // WebP soporta transparencia nativa (sin rellenar blanco innecesariamente)
       ctx.drawImage(img, 0, 0, width, height);
 
-      // Prefer JPEG for photos, keep PNG for logos with transparency
-      const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const finishWithFallback = () => {
+        // Fallback JPEG para WebViews sin soporte de WebP encoder
+        const fbCanvas = document.createElement('canvas');
+        fbCanvas.width = width;
+        fbCanvas.height = height;
+        const fbCtx = fbCanvas.getContext('2d');
+        if (!fbCtx) { resolve(file); return; }
+        if (file.type === 'image/png') {
+          fbCtx.fillStyle = '#ffffff';
+          fbCtx.fillRect(0, 0, width, height);
+        }
+        fbCtx.drawImage(img, 0, 0, width, height);
+        fbCanvas.toBlob(
+          (jpgBlob) => {
+            if (!jpgBlob || (!resized && jpgBlob.size >= file.size)) {
+              resolve(file);
+              return;
+            }
+            resolve(
+              new File([jpgBlob], replaceExt(file.name, 'jpg'), {
+                type: 'image/jpeg',
+                lastModified: Date.now(),
+              })
+            );
+          },
+          'image/jpeg',
+          quality
+        );
+      };
 
       canvas.toBlob(
         (blob) => {
-          if (!blob) { resolve(file); return; }
-          // If compressed version is larger (rare edge case), return original
-          if (blob.size >= file.size) { resolve(file); return; }
-          const compressed = new File([blob], file.name, { type: outputType, lastModified: Date.now() });
-          resolve(compressed);
+          // Algunos navegadores devuelven image/png cuando no soportan image/webp
+          if (!blob || blob.type !== 'image/webp') {
+            finishWithFallback();
+            return;
+          }
+          if (!resized && blob.size >= file.size) {
+            resolve(file);
+            return;
+          }
+          resolve(
+            new File([blob], replaceExt(file.name, 'webp'), {
+              type: 'image/webp',
+              lastModified: Date.now(),
+            })
+          );
         },
-        outputType,
+        'image/webp',
         quality
       );
     };
 
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      resolve(file); // Fallback: return original on error
+      resolve(file);
     };
 
     img.src = url;

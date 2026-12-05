@@ -21,6 +21,7 @@ from core.rate_limit import limiter
 from core.security import get_current_user, get_profile_with_titular
 from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telefono
 from services.audit_service import registrar_auditoria
+from services.image_optimizer import optimizar_imagen_para_storage
 from services.push_service import enviar_notificacion_push_inapp
 from schemas.auth import ChangePasswordRequest
 from schemas.users import UpdateProfileRequest, AddDependienteRequest, UpdateDependienteRequest
@@ -487,9 +488,15 @@ async def upload_foto(
     Sube una foto al bucket 'perfiles' y actualiza la URL en el perfil.
     """
     try:
-        # 1. Leer contenido del archivo
-        file_content = await file.read()
-        file_ext = file.filename.split(".")[-1]
+        # 1. Leer y optimizar contenido del archivo a WebP (máx 640px para avatares/logos)
+        raw_content = await file.read()
+        file_content, file_ext, content_type = optimizar_imagen_para_storage(
+            raw_content,
+            filename=file.filename,
+            content_type=file.content_type,
+            max_dim=640,
+            quality=82,
+        )
         file_path = f"{current_user.id}/profile.{file_ext}"
 
         # 2. Subir a Supabase Storage (Migrado a bucket único 'business-logos')
@@ -511,9 +518,20 @@ async def upload_foto(
             res_storage = supabase.storage.from_("business-logos").upload(
                 path=file_path,
                 file=file_content,
-                file_options={"content-type": file.content_type, "upsert": "true"},
+                file_options={"content-type": content_type, "upsert": "true"},
             )
             logger.info(f"Profile upload result: {res_storage}")
+            # Limpiar variantes antiguas de extensión si cambió (ej. profile.jpg/png -> profile.webp)
+            stale_paths = [
+                f"{current_user.id}/profile.{old_ext}"
+                for old_ext in ("jpg", "jpeg", "png", "webp")
+                if old_ext != file_ext
+            ]
+            if stale_paths:
+                try:
+                    supabase.storage.from_("business-logos").remove(stale_paths)
+                except Exception:
+                    pass
         except Exception as storage_err:
             logger.error(f"Error subiendo foto al storage: {storage_err}")
             raise storage_err

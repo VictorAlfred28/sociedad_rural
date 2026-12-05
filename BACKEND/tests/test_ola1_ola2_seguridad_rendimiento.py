@@ -1074,4 +1074,102 @@ def test_admin_users_filtro_profesional_y_no_admin():
     assert res_noadm["total"] == 1
 
 
+def test_image_optimizer_comprime_png_grande_a_webp_preservando_alpha():
+    import io
+    from PIL import Image
+    from services.image_optimizer import optimizar_imagen_para_storage
+
+    # Crear imagen RGBA grande (2200x1600) con patrón no trivial para simular foto/logo pesado
+    img = Image.new("RGBA", (2200, 1600))
+    px = img.load()
+    for y in range(0, 1600, 4):
+        for x in range(0, 2200, 4):
+            px[x, y] = ((x * 7) % 256, (y * 11) % 256, ((x + y) * 3) % 256, 200)
+    raw_buf = io.BytesIO()
+    img.save(raw_buf, format="PNG")
+    raw_bytes = raw_buf.getvalue()
+
+    opt_bytes, ext, mime = optimizar_imagen_para_storage(
+        raw_bytes,
+        filename="logo_pesado.png",
+        content_type="image/png",
+        max_dim=640,
+        quality=82,
+    )
+
+    assert ext == "webp"
+    assert mime == "image/webp"
+    assert len(opt_bytes) < len(raw_bytes)
+    with Image.open(io.BytesIO(opt_bytes)) as out_img:
+        assert max(out_img.size) <= 640
+        assert out_img.mode == "RGBA"
+
+
+def test_image_optimizer_respeta_pdf_y_fallback_corrupto():
+    from services.image_optimizer import optimizar_imagen_para_storage
+
+    pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF"
+    out_bytes, ext, mime = optimizar_imagen_para_storage(
+        pdf_bytes,
+        filename="constancia.pdf",
+        content_type="application/pdf",
+    )
+    assert out_bytes == pdf_bytes
+    assert ext == "pdf"
+    assert mime == "application/pdf"
+
+    broken_bytes = b"not-a-real-image-content"
+    fb_bytes, fb_ext, fb_mime = optimizar_imagen_para_storage(
+        broken_bytes,
+        filename="corrupto.jpg",
+        content_type="image/jpeg",
+    )
+    assert fb_bytes == broken_bytes
+    assert fb_ext == "jpg"
+    assert fb_mime == "image/jpeg"
+
+
+def test_media_service_procesar_imagen_evento_sube_webp():
+    import io
+    from PIL import Image
+    from services import media_service
+
+    img = Image.new("RGB", (2000, 1500), color=(40, 110, 60))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=95)
+    raw_jpg = buf.getvalue()
+
+    fake_resp = MagicMock()
+    fake_resp.content = raw_jpg
+    fake_resp.headers = {"Content-Type": "image/jpeg"}
+    fake_resp.raise_for_status = MagicMock()
+
+    uploaded = {}
+
+    class _FakeBucket:
+        def upload(self, file, path, file_options):
+            uploaded["bytes"] = file
+            uploaded["path"] = path
+            uploaded["options"] = file_options
+            return {"Key": path}
+
+        def get_public_url(self, path):
+            return f"https://dummy.supabase.co/storage/v1/object/public/imagenes-eventos/{path}"
+
+    fake_sb = MagicMock()
+    fake_sb.storage.from_.return_value = _FakeBucket()
+
+    with (
+        patch.object(media_service.requests, "get", return_value=fake_resp),
+        patch.object(media_service, "supabase", fake_sb),
+    ):
+        url = media_service.procesar_imagen_evento("https://ig.test/photo.jpg", "post123")
+
+    assert url.endswith(".webp")
+    assert uploaded["path"].endswith(".webp")
+    assert uploaded["options"]["content-type"] == "image/webp"
+    assert len(uploaded["bytes"]) < len(raw_jpg)
+
+
+
 

@@ -293,15 +293,23 @@ async def register(
                     except Exception:
                         pass
                     
-                    ext = constancia_file["filename"].split(".")[-1].lower()
-                    if ext not in ["pdf", "png", "jpg", "jpeg"]:
-                        ext = "pdf" if "pdf" in constancia_file["content_type"] else "png"
-                    
+                    from services.image_optimizer import optimizar_imagen_para_storage
+
+                    opt_bytes, ext, opt_mime = optimizar_imagen_para_storage(
+                        constancia_file["bytes"],
+                        filename=constancia_file["filename"],
+                        content_type=constancia_file["content_type"],
+                        max_dim=1600,
+                        quality=82,
+                    )
+                    if ext not in ["pdf", "png", "jpg", "jpeg", "webp"]:
+                        ext = "pdf" if "pdf" in opt_mime else "png"
+
                     filename = f"{user_id}_constancia_{uuid4().hex[:6]}.{ext}"
                     supabase.storage.from_(bucket_name).upload(
-                        file=constancia_file["bytes"],
+                        file=opt_bytes,
                         path=filename,
-                        file_options={"content-type": constancia_file["content_type"]},
+                        file_options={"content-type": opt_mime},
                     )
                     constancia_url = supabase.storage.from_(bucket_name).get_public_url(filename)
                 except Exception as e:

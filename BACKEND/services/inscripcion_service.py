@@ -9,6 +9,7 @@ from fastapi import BackgroundTasks, HTTPException, Request, UploadFile
 from core.config import SUPABASE_URL
 from core.database import supabase
 from services.audit_service import registrar_auditoria
+from services.image_optimizer import optimizar_imagen_para_storage
 from services.push_service import notificar_admins_nuevo_registro
 from services.whatsapp_service import enviar_whatsapp
 
@@ -275,7 +276,14 @@ async def subir_comprobante_inscripcion(
     if len(content) > MAX_RECEIPT_BYTES:
         raise HTTPException(status_code=400, detail="El comprobante supera el tamaño máximo permitido (10 MB).")
 
-    storage_path = f"inscripciones/{user_id}/{uuid.uuid4().hex}.{ext}"
+    opt_content, opt_ext, opt_mime = optimizar_imagen_para_storage(
+        content,
+        filename=filename_orig,
+        content_type=file.content_type,
+        max_dim=1600,
+        quality=82,
+    )
+    storage_path = f"inscripciones/{user_id}/{uuid.uuid4().hex}.{opt_ext}"
     try:
         try:
             supabase.storage.get_bucket("comprobantes")
@@ -287,8 +295,8 @@ async def subir_comprobante_inscripcion(
 
         supabase.storage.from_("comprobantes").upload(
             path=storage_path,
-            file=content,
-            file_options={"content-type": file.content_type or "application/octet-stream", "upsert": "true"},
+            file=opt_content,
+            file_options={"content-type": opt_mime or "application/octet-stream", "upsert": "true"},
         )
     except Exception as st_err:
         logger.error(f"[INSCRIPCION] Error subiendo comprobante a Storage: {st_err}")

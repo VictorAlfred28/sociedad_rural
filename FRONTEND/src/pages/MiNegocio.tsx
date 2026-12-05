@@ -477,8 +477,9 @@ export default function MiNegocio() {
         setUpdatingLogo(true);
         setStatusMsg({ type: 'info', text: 'Subiendo logo...' });
         try {
+            const compressedLogo = await compressImage(logoFile, 640, 640, 0.82, 150);
             const formData = new FormData();
-            formData.append('file', logoFile);
+            formData.append('file', compressedLogo);
 
             const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/perfil/foto`, {
                 method: 'POST',

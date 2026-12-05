@@ -5,6 +5,7 @@ import { AppLauncher } from '@capacitor/app-launcher';
 import BottomNav from '../components/BottomNav';
 import { useAuth } from '../context/AuthContext';
 import paisaje from '../assets/paisaje.webp';
+import { compressImage } from '../utils/compressImage';
 
 interface Pago {
   id: string;
@@ -84,12 +85,15 @@ export default function Cuotas() {
     setIsUploading(true);
     setFbMsg({ type: '', text: '' });
 
-    const formData = new FormData();
-    formData.append('mes', selectedMes.toString());
-    formData.append('anio', selectedAnio.toString());
-    formData.append('file', file);
-
     try {
+      const fileToSend = file.type.startsWith('image/')
+        ? await compressImage(file, 1600, 1600, 0.84, 250)
+        : file;
+      const formData = new FormData();
+      formData.append('mes', selectedMes.toString());
+      formData.append('anio', selectedAnio.toString());
+      formData.append('file', fileToSend);
+
       const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/pagos/subir-comprobante`, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` },
