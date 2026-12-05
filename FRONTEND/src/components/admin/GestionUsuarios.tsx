@@ -7,14 +7,19 @@ interface Props {
     initialRoleFilter?: string;
 }
 
+const PAGE_SIZE = 30;
+
 export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props = {}) {
     const { token } = useAuth();
     const [users, setUsers] = useState<Socio[]>([]);
+    const [totalUsers, setTotalUsers] = useState(0);
+    const [page, setPage] = useState(0);
     const [loading, setLoading] = useState(true);
     const [errorMsg, setErrorMsg] = useState('');
 
-    // Filtros
+    // Filtros (en servidor)
     const [search, setSearch] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
     const [filterRole, setFilterRole] = useState(initialRoleFilter);
     const [filterStatus, setFilterStatus] = useState('TODOS');
 
@@ -46,25 +51,57 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
     const [municipiosDisponibles, setMunicipiosDisponibles] = useState<{ id: string, nombre: string }[]>([]);
 
 
-    const fetchUsers = async () => {
+    useEffect(() => {
+        setFilterRole(initialRoleFilter);
+        setPage(0);
+    }, [initialRoleFilter]);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => {
+            setDebouncedSearch(search.trim());
+            setPage(0);
+        }, 300);
+        return () => window.clearTimeout(timer);
+    }, [search]);
+
+    const fetchUsers = async (signal?: AbortSignal) => {
+        if (!token) return;
         setLoading(true);
+        setErrorMsg('');
         try {
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users`, {
-                headers: { 'Authorization': `Bearer ${token}` }
+            const params = new URLSearchParams({
+                limit: String(PAGE_SIZE),
+                offset: String(page * PAGE_SIZE),
             });
+            if (debouncedSearch) params.set('search', debouncedSearch);
+            if (filterRole && filterRole !== 'TODOS') params.set('rol', filterRole);
+            if (filterStatus && filterStatus !== 'TODOS') params.set('estado', filterStatus);
+
+            const resp = await fetch(
+                `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users?${params.toString()}`,
+                {
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    signal,
+                }
+            );
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || 'Error al cargar usuarios');
-            setUsers(data.users || []);
+            const list: Socio[] = data.users || [];
+            setUsers(list);
+            setTotalUsers(typeof data.total === 'number' ? data.total : list.length);
         } catch (err: any) {
-            setErrorMsg(err.message);
+            if (err?.name === 'AbortError') return;
+            setErrorMsg(err.message || 'Error al cargar usuarios');
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
     };
 
     useEffect(() => {
-        fetchUsers();
-    }, [token]);
+        const controller = new AbortController();
+        void fetchUsers(controller.signal);
+        return () => controller.abort();
+    }, [token, page, debouncedSearch, filterRole, filterStatus]);
 
 
 
@@ -114,7 +151,12 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                 const data = await resp.json();
                 throw new Error(data.detail || 'Error al eliminar usuario');
             }
-            setUsers(prev => prev.filter(u => u.id !== actionUser.id));
+            const remaining = users.filter(u => u.id !== actionUser.id);
+            setUsers(remaining);
+            setTotalUsers(prev => Math.max(0, prev - 1));
+            if (remaining.length === 0 && page > 0) {
+                setPage(p => Math.max(0, p - 1));
+            }
             setSuccessMessage(`El usuario ${actionUser.name} ha sido eliminado permanentemente del sistema.`);
             setActionType('SUCCESS_MSG');
         } catch (err: any) {
@@ -238,23 +280,21 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
         setActionType('RESET_PASS');
     };
 
-    const filteredUsers = users.filter(u => {
-        const matchesSearch = u.nombre_apellido?.toLowerCase().includes(search.toLowerCase()) || u.dni?.includes(search) || u.email?.toLowerCase().includes(search.toLowerCase());
-        const matchesRole = filterRole === 'TODOS' 
-            ? true 
-            : filterRole === 'PROFESIONAL' 
-                ? u.es_profesional === true 
-                : filterRole === 'SOCIO'
-                    ? u.rol === 'SOCIO' && !u.es_profesional
-                    : u.rol === filterRole;
-        const matchesStatus = filterStatus === 'TODOS' || u.estado === filterStatus;
-        return matchesSearch && matchesRole && matchesStatus;
-    });
+    const totalPages = Math.max(1, Math.ceil(totalUsers / PAGE_SIZE));
+    const rangeStart = totalUsers === 0 ? 0 : page * PAGE_SIZE + 1;
+    const rangeEnd = Math.min(totalUsers, page * PAGE_SIZE + users.length);
 
     return (
         <div className="flex flex-col gap-4 relative">
-            <div className="px-4">
+            <div className="px-4 flex items-baseline justify-between gap-2">
                 <h2 className="text-xl font-bold tracking-tight text-admin-text mt-2">Directorio Global</h2>
+                {!loading && !errorMsg && (
+                    <span className="text-xs font-semibold text-slate-400">
+                        {totalUsers === 0
+                            ? '0 usuarios'
+                            : `Mostrando ${rangeStart}–${rangeEnd} de ${totalUsers}`}
+                    </span>
+                )}
             </div>
 
             <div className="px-4 flex flex-col gap-3">
@@ -262,7 +302,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                     <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-admin-accent admin-transition">search</span>
                     <input
                         type="text"
-                        placeholder="Buscar por nombre, DNI o email..."
+                        placeholder="Buscar por nombre, DNI, CUIT, N° socio o email..."
                         value={search}
                         onChange={e => setSearch(e.target.value)}
                         className="w-full h-12 bg-admin-card border border-admin-border rounded-xl pl-10 pr-4 text-sm font-medium outline-none focus:border-admin-accent focus:ring-1 focus:ring-admin-accent transition-all text-admin-text placeholder:text-slate-500 shadow-sm"
@@ -272,7 +312,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                 <div className="flex gap-2 overflow-x-auto pb-2 admin-scroll">
                     <select
                         value={filterRole}
-                        onChange={e => setFilterRole(e.target.value)}
+                        onChange={e => { setFilterRole(e.target.value); setPage(0); }}
                         className="h-10 px-3 bg-admin-card border border-admin-border rounded-lg text-xs font-bold uppercase tracking-wider text-slate-300 outline-none focus:border-admin-accent cursor-pointer shadow-sm">
                         <option value="TODOS">Rol: Todos</option>
                         <option value="SOCIO">Socios</option>
@@ -283,7 +323,7 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
 
                     <select
                         value={filterStatus}
-                        onChange={e => setFilterStatus(e.target.value)}
+                        onChange={e => { setFilterStatus(e.target.value); setPage(0); }}
                         className="h-10 px-3 bg-admin-card border border-admin-border rounded-lg text-xs font-bold uppercase tracking-wider text-slate-300 outline-none focus:border-admin-accent cursor-pointer shadow-sm">
                         <option value="TODOS">Est: Todos</option>
                         <option value="APROBADO">Aprobados</option>
@@ -300,13 +340,13 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                     <p className="text-center text-slate-500 py-8">Cargando directorio...</p>
                 ) : errorMsg ? (
                     <p className="text-center text-red-500 py-8">{errorMsg}</p>
-                ) : filteredUsers.length === 0 ? (
+                ) : users.length === 0 ? (
                     <div className="bg-admin-card border border-admin-border p-8 rounded-2xl flex flex-col items-center text-center shadow-inner">
                         <span className="material-symbols-outlined text-4xl text-slate-600 mb-2">person_off</span>
                         <p className="text-slate-400 font-medium text-sm">No se encontraron usuarios con esos filtros.</p>
                     </div>
                 ) : (
-                    filteredUsers.map(user => (
+                    users.map(user => (
                         <div key={user.id} className={`bg-admin-card p-4 rounded-2xl border ${user.es_profesional ? 'border-indigo-500/50 shadow-[0_0_15px_rgba(99,102,241,0.1)]' : 'border-admin-border'} flex flex-col gap-3 shadow-sm hover:border-admin-accent/30 admin-transition`}>
                             <div className="flex items-start gap-3 justify-between">
                                 <div className="flex items-center gap-3 truncate">
@@ -462,6 +502,32 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                             </div>
                         </div>
                     ))
+                )}
+
+                {!loading && !errorMsg && totalPages > 1 && (
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-admin-border mt-2">
+                        <button
+                            type="button"
+                            disabled={page === 0}
+                            onClick={() => { setPage(p => Math.max(0, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                            className="inline-flex items-center gap-1 px-3.5 h-10 rounded-xl bg-admin-card border border-admin-border text-xs font-bold text-slate-200 hover:border-admin-accent disabled:opacity-40 disabled:pointer-events-none admin-transition"
+                        >
+                            <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+                            Anterior
+                        </button>
+                        <span className="text-xs font-bold text-slate-400">
+                            Página {page + 1} de {totalPages}
+                        </span>
+                        <button
+                            type="button"
+                            disabled={page + 1 >= totalPages}
+                            onClick={() => { setPage(p => Math.min(totalPages - 1, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                            className="inline-flex items-center gap-1 px-3.5 h-10 rounded-xl bg-admin-card border border-admin-border text-xs font-bold text-slate-200 hover:border-admin-accent disabled:opacity-40 disabled:pointer-events-none admin-transition"
+                        >
+                            Siguiente
+                            <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+                        </button>
+                    </div>
                 )}
             </div>
 

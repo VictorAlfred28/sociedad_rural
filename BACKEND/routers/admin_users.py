@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import traceback
 import uuid
 from datetime import datetime, timedelta
@@ -590,20 +591,29 @@ def delete_administrador(
 # 5. ENDPOINT ADMIN: LISTAR PENDIENTES
 @router.get("/api/admin/users/pending")
 def get_pending_users(
-    limit: int = Query(default=50, le=100),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     admin_user=Depends(get_current_admin),
 ):
     try:
         response = (
             supabase.table("profiles")
-            .select("*")
+            .select("*", count="exact")
             .eq("estado", "PENDIENTE")
+            .order("created_at", desc=True)
             .range(offset, offset + limit - 1)
             .execute()
         )
-        return {"users": response.data}
-    except Exception as e:
+        users_data = response.data or []
+        total = response.count if response.count is not None else len(users_data)
+        return {
+            "users": users_data,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": (offset + len(users_data)) < total,
+        }
+    except Exception:
         raise HTTPException(status_code=500, detail="Error interno del servidor")
 
 
@@ -750,21 +760,59 @@ def reject_user(
 
 @router.get("/api/admin/users")
 def get_all_users(
-    limit: int = Query(default=50, le=100),
+    limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    search: Optional[str] = Query(default=None),
+    rol: Optional[str] = Query(default=None),
+    estado: Optional[str] = Query(default=None),
     admin_user=Depends(get_current_admin),
 ):
-    """Retorna todos los usuarios del sistema para la tabla de gestión"""
+    """Retorna usuarios del sistema con paginación, búsqueda y filtros en servidor."""
     try:
+        query = supabase.table("profiles").select("*", count="exact")
+
+        rol_norm = (rol or "").strip().upper()
+        if rol_norm and rol_norm != "TODOS":
+            if rol_norm == "PROFESIONAL":
+                query = query.eq("es_profesional", True)
+            elif rol_norm == "SOCIO":
+                query = query.eq("rol", "SOCIO").not_.is_("es_profesional", "true")
+            elif rol_norm == "NO_ADMIN":
+                query = query.neq("rol", "ADMIN")
+            else:
+                query = query.eq("rol", rol_norm)
+
+        estado_norm = (estado or "").strip().upper()
+        if estado_norm and estado_norm != "TODOS":
+            query = query.eq("estado", estado_norm)
+
+        if search and search.strip():
+            q = re.sub(r"[,()%*\\]", "", search.strip())[:80]
+            if q:
+                query = query.or_(
+                    f"nombre_apellido.ilike.%{q}%,"
+                    f"email.ilike.%{q}%,"
+                    f"dni.ilike.%{q}%,"
+                    f"cuit.ilike.%{q}%,"
+                    f"numero_socio.ilike.%{q}%"
+                )
+
         response = (
-            supabase.table("profiles")
-            .select("*")
-            .order("created_at", desc=True)
+            query.order("created_at", desc=True)
             .range(offset, offset + limit - 1)
             .execute()
         )
-        return {"users": response.data}
-    except Exception as e:
+        users_data = response.data or []
+        total = response.count if response.count is not None else len(users_data)
+        return {
+            "users": users_data,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": (offset + len(users_data)) < total,
+        }
+    except Exception:
+        logger.exception("[GET /api/admin/users] Error:")
         raise HTTPException(status_code=500, detail="Error interno del servidor")
 
 

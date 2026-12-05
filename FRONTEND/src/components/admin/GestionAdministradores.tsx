@@ -36,6 +36,7 @@ export default function GestionAdministradores() {
 
     // Promote existing user states
     const [candidates, setCandidates] = useState<Array<{ id: string; nombre_apellido: string; email: string; dni?: string; rol: string; estado: string; username?: string }>>([]);
+    const [candidatesTotal, setCandidatesTotal] = useState(0);
     const [loadingCandidates, setLoadingCandidates] = useState(false);
     const [candidateSearch, setCandidateSearch] = useState('');
     const [promoteData, setPromoteData] = useState({
@@ -74,25 +75,51 @@ export default function GestionAdministradores() {
         if (token) fetchAdmins();
     }, [token]);
 
-    const fetchCandidates = async () => {
+    const fetchCandidates = async (query = '', signal?: AbortSignal) => {
         if (!token) return;
         try {
             setLoadingCandidates(true);
-            const resp = await fetch(`${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users`, {
-                headers: { 'Authorization': `Bearer ${token}` }
+            const params = new URLSearchParams({
+                limit: '50',
+                offset: '0',
+                estado: 'APROBADO',
+                rol: 'NO_ADMIN',
             });
+            if (query.trim()) params.set('search', query.trim());
+
+            const resp = await fetch(
+                `${import.meta.env.VITE_API_URL || 'https://backend.agentech.ar'}/api/admin/users?${params.toString()}`,
+                {
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    signal,
+                }
+            );
             if (!resp.ok) return;
             const data = await resp.json();
             const list = (data.users || []).filter(
                 (u: any) => u.estado === 'APROBADO' && u.rol !== 'ADMIN'
             );
             setCandidates(list);
-        } catch {
+            setCandidatesTotal(typeof data.total === 'number' ? data.total : list.length);
+        } catch (err: any) {
+            if (err?.name === 'AbortError') return;
             // Silencioso: el usuario igual puede reintentar
         } finally {
-            setLoadingCandidates(false);
+            if (!signal?.aborted) setLoadingCandidates(false);
         }
     };
+
+    useEffect(() => {
+        if (!isModalOpen || modalMode !== 'promote' || !token) return;
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => {
+            void fetchCandidates(candidateSearch, controller.signal);
+        }, 250);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [isModalOpen, modalMode, candidateSearch, token]);
 
     const openCreateModal = () => {
         setModalMode('create');
@@ -100,7 +127,6 @@ export default function GestionAdministradores() {
         setCandidateSearch('');
         setPromoteData({ user_id: '', rol: 'ADMINISTRADOR', username: '' });
         setIsModalOpen(true);
-        void fetchCandidates();
     };
 
     const handleCreate = async (e: React.FormEvent) => {
@@ -440,7 +466,7 @@ export default function GestionAdministradores() {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => { setModalMode('promote'); setModalError(''); if (candidates.length === 0) void fetchCandidates(); }}
+                                    onClick={() => { setModalMode('promote'); setModalError(''); }}
                                     className={`py-2 px-3 rounded-lg text-xs font-bold transition ${modalMode === 'promote' ? 'bg-admin-accent text-white shadow' : 'text-slate-400 hover:text-white'}`}
                                 >
                                     Promover existente
@@ -459,7 +485,6 @@ export default function GestionAdministradores() {
                                                 setModalMode('promote');
                                                 setModalError('');
                                                 setCandidateSearch(formData.email || formData.dni || '');
-                                                if (candidates.length === 0) void fetchCandidates();
                                             }}
                                             className="mt-2 inline-flex items-center gap-1 text-emerald-300 underline font-bold"
                                         >
@@ -532,24 +557,23 @@ export default function GestionAdministradores() {
                                             className="w-full bg-[#1e293b] border-admin-border text-white rounded-xl shadow-sm focus:ring-admin-accent focus:border-admin-accent"
                                         >
                                             <option value="">
-                                                {loadingCandidates ? 'Cargando usuarios...' : '-- Elegí un usuario --'}
+                                                {loadingCandidates
+                                                    ? 'Buscando usuarios...'
+                                                    : candidates.length === 0
+                                                        ? '-- Sin coincidencias --'
+                                                        : '-- Elegí un usuario --'}
                                             </option>
-                                            {candidates
-                                                .filter(c => {
-                                                    const q = candidateSearch.trim().toLowerCase();
-                                                    if (!q) return true;
-                                                    return (
-                                                        (c.nombre_apellido || '').toLowerCase().includes(q) ||
-                                                        (c.email || '').toLowerCase().includes(q) ||
-                                                        (c.dni || '').toLowerCase().includes(q)
-                                                    );
-                                                })
-                                                .map(c => (
-                                                    <option key={c.id} value={c.id}>
-                                                        {c.nombre_apellido} — {c.email} ({c.rol})
-                                                    </option>
-                                                ))}
+                                            {candidates.map(c => (
+                                                <option key={c.id} value={c.id}>
+                                                    {c.nombre_apellido} — {c.email} ({c.rol})
+                                                </option>
+                                            ))}
                                         </select>
+                                        {!loadingCandidates && candidatesTotal > candidates.length && (
+                                            <p className="text-[11px] text-slate-400 mt-1">
+                                                Mostrando {candidates.length} de {candidatesTotal} usuarios aprobados. Escribí nombre, email o DNI para refinar.
+                                            </p>
+                                        )}
                                     </div>
                                     <div>
                                         <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Nombre de Usuario Admin (Opcional)</label>

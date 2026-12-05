@@ -945,3 +945,133 @@ def test_admin_update_user_institucion_sincroniza_hacia_tabla_instituciones():
     assert "logo_url" not in inst_sync
 
 
+def test_admin_users_paginacion_busqueda_y_filtros():
+    from types import SimpleNamespace
+    from routers import admin_users
+
+    calls = []
+
+    class _FakeNot:
+        def __init__(self, parent):
+            self.parent = parent
+
+        def is_(self, col, val):
+            calls.append(("not.is_", col, val))
+            return self.parent
+
+    class _FakeQuery:
+        def __init__(self):
+            self.not_ = _FakeNot(self)
+
+        def select(self, *args, **kwargs):
+            calls.append(("select", args, kwargs))
+            return self
+
+        def eq(self, col, val):
+            calls.append(("eq", col, val))
+            return self
+
+        def neq(self, col, val):
+            calls.append(("neq", col, val))
+            return self
+
+        def or_(self, expr):
+            calls.append(("or_", expr))
+            return self
+
+        def order(self, col, desc=False):
+            calls.append(("order", col, desc))
+            return self
+
+        def range(self, start, end):
+            calls.append(("range", start, end))
+            return self
+
+        def execute(self):
+            return SimpleNamespace(
+                data=[{"id": f"u-{i}", "nombre_apellido": f"Luciano {i}"} for i in range(30)],
+                count=125,
+            )
+
+    fake_sb = MagicMock()
+    fake_sb.table.return_value = _FakeQuery()
+    fake_admin = SimpleNamespace(id="admin-1", email="admin@test.com")
+
+    with patch.object(admin_users, "supabase", fake_sb):
+        res = admin_users.get_all_users(
+            limit=30,
+            offset=30,
+            search="  luciano,()%*\\  ",
+            rol="SOCIO",
+            estado="APROBADO",
+            admin_user=fake_admin,
+        )
+
+    assert len(res["users"]) == 30
+    assert res["total"] == 125
+    assert res["limit"] == 30
+    assert res["offset"] == 30
+    assert res["has_more"] is True
+    assert ("select", ("*",), {"count": "exact"}) in calls
+    assert ("eq", "rol", "SOCIO") in calls
+    assert ("not.is_", "es_profesional", "true") in calls
+    assert ("eq", "estado", "APROBADO") in calls
+    assert ("range", 30, 59) in calls
+    or_exprs = [c[1] for c in calls if c[0] == "or_"]
+    assert len(or_exprs) == 1
+    assert "nombre_apellido.ilike.%luciano%" in or_exprs[0]
+    assert "numero_socio.ilike.%luciano%" in or_exprs[0]
+    assert "(" not in or_exprs[0] and ")" not in or_exprs[0]
+
+
+def test_admin_users_filtro_profesional_y_no_admin():
+    from types import SimpleNamespace
+    from routers import admin_users
+
+    def _run_with_role(rol_value):
+        recorded = []
+
+        class _FakeQuery:
+            def select(self, *a, **kw):
+                return self
+
+            def eq(self, col, val):
+                recorded.append(("eq", col, val))
+                return self
+
+            def neq(self, col, val):
+                recorded.append(("neq", col, val))
+                return self
+
+            def order(self, *a, **kw):
+                return self
+
+            def range(self, *a, **kw):
+                return self
+
+            def execute(self):
+                return SimpleNamespace(data=[{"id": "u-1"}], count=1)
+
+        fake_sb = MagicMock()
+        fake_sb.table.return_value = _FakeQuery()
+        with patch.object(admin_users, "supabase", fake_sb):
+            res = admin_users.get_all_users(
+                limit=50,
+                offset=0,
+                search=None,
+                rol=rol_value,
+                estado=None,
+                admin_user=SimpleNamespace(id="admin-1", email="admin@test.com"),
+            )
+        return res, recorded
+
+    res_prof, rec_prof = _run_with_role("PROFESIONAL")
+    assert ("eq", "es_profesional", True) in rec_prof
+    assert res_prof["has_more"] is False
+
+    res_noadm, rec_noadm = _run_with_role("NO_ADMIN")
+    assert ("neq", "rol", "ADMIN") in rec_noadm
+    assert res_noadm["total"] == 1
+
+
+
