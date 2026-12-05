@@ -56,3 +56,8 @@ TZ_ARGENTINA = pytz.timezone("America/Argentina/Buenos_Aires")
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
+SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+
+# --- CACHÉ DE AUTENTICACIÓN (TTL corto, invalidable en mutaciones de rol/estado) ---
+AUTH_TOKEN_CACHE_TTL_SECONDS = int(os.getenv("AUTH_TOKEN_CACHE_TTL_SECONDS", "45"))
+AUTH_ADMIN_CACHE_TTL_SECONDS = int(os.getenv("AUTH_ADMIN_CACHE_TTL_SECONDS", "30"))

@@ -574,3 +574,131 @@ def test_obtener_destinatario_reset_fallback_institucion():
     assert dest["email"] == "coe@corrientes.gob.ar"
     assert dest["telefono_contacto"] == "5493794000111"
     assert dest["rol"] == "INSTITUCION"
+
+
+def test_auth_token_cache_avoids_redundant_remote_calls_and_invalidates():
+    import time
+    from types import SimpleNamespace
+    from fastapi.security import HTTPAuthorizationCredentials
+    from core import security as sec
+
+    sec.invalidate_auth_cache()
+    fake_user = SimpleNamespace(id="user-cache-1", email="cache@test.com")
+    fake_resp = SimpleNamespace(user=fake_user)
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="opaque-test-token-12345")
+
+    with patch.object(sec.supabase_anon.auth, "get_user", return_value=fake_resp) as mock_get_user:
+        u1 = sec.get_current_user(creds)
+        u2 = sec.get_current_user(creds)
+        assert u1.id == "user-cache-1"
+        assert u2.id == "user-cache-1"
+        assert mock_get_user.call_count == 1  # Segunda llamada atendida desde caché
+
+        # Invalidación inmediata por cambio de estado/rol/clave
+        sec.invalidate_auth_cache("user-cache-1")
+        u3 = sec.get_current_user(creds)
+        assert u3.id == "user-cache-1"
+        assert mock_get_user.call_count == 2  # Revalidó inmediatamente tras invalidar
+
+    sec.invalidate_auth_cache()
+
+
+def test_local_hs256_jwt_verification_zero_remote_calls_and_rejects_expired():
+    import time
+    import pytest
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+    from core import security as sec
+
+    if sec.jwt is None:
+        pytest.skip("PyJWT no instalado en este entorno local")
+
+    secret = "test-super-secret-jwt-key-32-bytes-minimum"
+    sec.invalidate_auth_cache()
+
+    valid_token = sec.jwt.encode(
+        {
+            "sub": "local-jwt-user-42",
+            "email": "socio@test.com",
+            "aud": "authenticated",
+            "role": "authenticated",
+            "exp": int(time.time()) + 3600,
+        },
+        secret,
+        algorithm="HS256",
+    )
+    expired_token = sec.jwt.encode(
+        {
+            "sub": "local-jwt-user-42",
+            "aud": "authenticated",
+            "exp": int(time.time()) - 60,
+        },
+        secret,
+        algorithm="HS256",
+    )
+    forged_token = sec.jwt.encode(
+        {
+            "sub": "local-jwt-user-42",
+            "aud": "authenticated",
+            "exp": int(time.time()) + 3600,
+        },
+        "wrong-secret-key-at-least-32-bytes-long",
+        algorithm="HS256",
+    )
+
+    with (
+        patch.object(sec, "SUPABASE_JWT_SECRET", secret),
+        patch.object(sec.supabase_anon.auth, "get_user") as mock_remote,
+    ):
+        user = sec.get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=valid_token))
+        assert user.id == "local-jwt-user-42"
+        assert user.email == "socio@test.com"
+        assert mock_remote.call_count == 0  # 100% local, cero viajes a Supabase Auth
+
+        with pytest.raises(HTTPException) as exc_exp:
+            sec.get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=expired_token))
+        assert exc_exp.value.status_code == 401
+
+        with pytest.raises(HTTPException) as exc_forged:
+            sec.get_current_user(HTTPAuthorizationCredentials(scheme="Bearer", credentials=forged_token))
+        assert exc_forged.value.status_code == 401
+        assert mock_remote.call_count == 0
+
+    sec.invalidate_auth_cache()
+
+
+def test_admin_context_cache_reduces_db_queries_and_evicts_on_invalidation():
+    from types import SimpleNamespace
+    from fastapi.security import HTTPAuthorizationCredentials
+    from core import security as sec
+
+    sec.invalidate_auth_cache()
+    fake_admin = SimpleNamespace(id="admin-cache-99", email="admin99@test.com")
+    creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="admin-token-99")
+
+    fake_profile_exec = MagicMock(
+        data=[{"rol": "ADMIN", "estado": "APROBADO", "es_admin_raiz": False}]
+    )
+    fake_table = MagicMock()
+    fake_table.select.return_value.eq.return_value.execute.return_value = fake_profile_exec
+
+    with (
+        patch.object(sec.supabase.auth, "get_user", return_value=SimpleNamespace(user=fake_admin)) as mock_auth,
+        patch.object(sec.supabase, "table", return_value=fake_table) as mock_tbl,
+        patch.object(sec, "get_user_role_names", return_value=["ADMINISTRADOR"]) as mock_roles,
+    ):
+        a1 = sec.get_current_admin(creds)
+        a2 = sec.get_current_admin(creds)
+        assert a1.id == "admin-cache-99"
+        assert a2.id == "admin-cache-99"
+        assert mock_auth.call_count == 1
+        assert mock_tbl.call_count == 1
+        assert mock_roles.call_count == 1
+
+        sec.invalidate_auth_cache("admin-cache-99")
+        sec.get_current_admin(creds)
+        assert mock_auth.call_count == 2
+        assert mock_tbl.call_count == 2
+        assert mock_roles.call_count == 2
+
+    sec.invalidate_auth_cache()

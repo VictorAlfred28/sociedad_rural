@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from core.config import TZ_ARGENTINA
 from core.database import supabase
 from core.rate_limit import limiter
-from core.security import get_current_user, get_current_admin, _get_user_from_bearer, is_root_admin
+from core.security import get_current_user, get_current_admin, _get_user_from_bearer, invalidate_auth_cache, is_root_admin
 from services.audit_service import registrar_auditoria
 from services.password_reset_notification_service import (
     enviar_aviso_reset_password,
@@ -258,6 +258,7 @@ def admin_reset_password(
             supabase.table("profiles").update(
                 {"password_changed": False, "must_change_password": True}
             ).eq("id", user_id).execute()
+            invalidate_auth_cache(user_id)
 
         except Exception as auth_err:
             raise HTTPException(

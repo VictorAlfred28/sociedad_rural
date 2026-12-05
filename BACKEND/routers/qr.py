@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from core.config import ENABLE_DYNAMIC_QR, ESTADOS_ACTIVOS, ESTADOS_BLOQUEANTES, MSG_TITULAR_RESTRINGIDO
 from core.database import supabase
 from core.rate_limit import limiter
+from core.security import _get_user_from_bearer
 from schemas.soporte import QRTokenValidarRequest
 
 logger = logging.getLogger(__name__)
@@ -30,16 +31,9 @@ def generar_qr(request: Request):
     if not auth_header or not auth_header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Token no proporcionado")
 
-    token = auth_header.split(" ")[1]
-
-    try:
-        user_response = supabase.auth.get_user(token)
-        if not user_response or not user_response.user:
-            raise HTTPException(status_code=401, detail="Usuario no autenticado")
-    except Exception:
+    user_id = _get_user_from_bearer(auth_header)
+    if not user_id:
         raise HTTPException(status_code=401, detail="Token inválido o expirado.")
-
-    user_id = user_response.user.id
     new_token_str = str(uuid4())
     expires_at = (datetime.now(pytz.utc) + timedelta(seconds=60)).isoformat()
 

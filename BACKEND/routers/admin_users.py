@@ -14,6 +14,7 @@ from core.security import (
     get_current_admin,
     get_current_superadmin,
     get_user_role_names,
+    invalidate_auth_cache,
     is_root_admin,
 )
 from core.validators import normalize_whatsapp_number, sanitizar_y_validar_telefono
@@ -414,6 +415,8 @@ def promote_user_to_administrador(
             except Exception:
                 pass
 
+        invalidate_auth_cache(target_id)
+
         background_tasks.add_task(
             registrar_auditoria,
             usuario_id=superadmin_user.id,
@@ -512,6 +515,7 @@ def update_administrador_role(
         supabase.table("user_roles").insert(
             {"user_id": user_id, "role_id": target_role_id}
         ).execute()
+        invalidate_auth_cache(user_id)
 
         background_tasks.add_task(
             registrar_auditoria,
@@ -561,6 +565,7 @@ def delete_administrador(
 
         # Delete from Auth (Cascade)
         supabase.auth.admin.delete_user(user_id)
+        invalidate_auth_cache(user_id)
 
         background_tasks.add_task(
             registrar_auditoria,
@@ -853,6 +858,7 @@ def update_user_status(
                 es_empleado_comercial=bool(usuario_actualizado.get("es_empleado_comercial")),
             )
 
+        invalidate_auth_cache(user_id)
         return {"message": f"Estado actualizado a {req.estado}", "user": res.data[0]}
     except Exception as e:
         if isinstance(e, HTTPException):
@@ -1064,6 +1070,7 @@ def delete_user(
         # Esto debería disparar la eliminación en cascada si la base de datos está configurada así.
         # Si no, de todas formas lo borramos de Auth para revocar acceso.
         supabase.auth.admin.delete_user(user_id)
+        invalidate_auth_cache(user_id)
 
         # Intentamos borrar el profile explícitamente por si no hay On Delete Cascade.
         # Si falla porque no existe (ya se borró por cascada), lo ignoramos.
@@ -1155,6 +1162,7 @@ def reset_user_password(
         supabase.table("profiles").update(
             {"password_changed": False, "must_change_password": True}
         ).eq("id", user_id).execute()
+        invalidate_auth_cache(user_id)
 
         destinatario = obtener_destinatario_reset_password(user_id)
         background_tasks.add_task(
