@@ -702,3 +702,96 @@ def test_admin_context_cache_reduces_db_queries_and_evicts_on_invalidation():
         assert mock_roles.call_count == 2
 
     sec.invalidate_auth_cache()
+
+
+def test_institucion_actualizar_contacto_normaliza_instagram_y_facebook():
+    from fastapi import BackgroundTasks
+    from schemas.institucion_contenido import InstitucionContactoUpdateDTO
+    from services import institucion_contenido_service as svc
+
+    dto = InstitucionContactoUpdateDTO(
+        telefono="3794727475",
+        email="sociedadruralnc@gmail.com",
+        domicilio_fisico="Av. 25 de Mayo",
+        instagram_url="https://www.instagram.com/sociedadruralnc?avpt=aXh0eG92cnNuNGVi&utm_source=qr",
+        facebook_url="facebook.com/sociedadruralnc",
+    )
+
+    captured_updates = {}
+
+    class _FakeUpdateChain:
+        def __init__(self, table_name, payload):
+            self.table_name = table_name
+            self.payload = payload
+
+        def eq(self, *_a, **_kw):
+            return self
+
+        def execute(self):
+            captured_updates[self.table_name] = self.payload
+            return MagicMock(data=[{"id": "inst-1", **self.payload}])
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def update(self, payload):
+            return _FakeUpdateChain(self.name, payload)
+
+    fake_sb = MagicMock()
+    fake_sb.table.side_effect = lambda name: _FakeTable(name)
+
+    fake_info = {"institucion": {"id": "inst-1", "telefono": "3794000000"}}
+    bg = BackgroundTasks()
+    fake_request = MagicMock()
+
+    with (
+        patch.object(svc, "obtener_institucion_aprobada", return_value=fake_info),
+        patch.object(svc, "supabase", fake_sb),
+    ):
+        res = svc.actualizar_contacto_institucion(
+            user_id="inst-1",
+            dto=dto,
+            request=fake_request,
+            background_tasks=bg,
+            actor_email="inst@test.com",
+        )
+
+    assert res["message"] == "Datos de contacto actualizados correctamente."
+    inst_payload = captured_updates["instituciones"]
+    assert inst_payload["instagram_url"] == "https://www.instagram.com/sociedadruralnc?avpt=aXh0eG92cnNuNGVi&utm_source=qr"
+    assert inst_payload["facebook_url"] == "https://facebook.com/sociedadruralnc"
+
+
+def test_institucion_actualizar_contacto_dominio_invalido_retorna_400():
+    import pytest
+    from fastapi import BackgroundTasks, HTTPException
+    from schemas.institucion_contenido import InstitucionContactoUpdateDTO
+    from services import institucion_contenido_service as svc
+
+    dto = InstitucionContactoUpdateDTO(
+        telefono="3794727475",
+        instagram_url="https://sitio-no-permitido.xyz/perfil",
+    )
+    fake_info = {"institucion": {"id": "inst-1"}}
+
+    with patch.object(svc, "obtener_institucion_aprobada", return_value=fake_info):
+        with pytest.raises(HTTPException) as exc:
+            svc.actualizar_contacto_institucion(
+                user_id="inst-1",
+                dto=dto,
+                request=MagicMock(),
+                background_tasks=BackgroundTasks(),
+                actor_email="inst@test.com",
+            )
+
+    assert exc.value.status_code == 400
+    assert "instagram.com" in exc.value.detail
+
+
+def test_security_headers_middleware_es_asgi_puro_con_cors_externo():
+    middleware_classes = [m.cls.__name__ for m in main.app.user_middleware]
+    assert "BaseHTTPMiddleware" not in middleware_classes
+    assert "SecurityHeadersMiddleware" in middleware_classes
+    assert middleware_classes[0] == "CORSMiddleware"
+

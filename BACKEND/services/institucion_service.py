@@ -200,6 +200,13 @@ def crear_institucion(
             detail="El CUIT ingresado ya se encuentra registrado en el sistema.",
         )
 
+    # Validar y normalizar redes sociales antes de crear el usuario en Auth
+    try:
+        instagram_url_norm = normalize_social_url(dto.instagram_url) if dto.instagram_url else None
+        facebook_url_norm = normalize_social_url(dto.facebook_url) if dto.facebook_url else None
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
     # 2. Contraseña y reglas según origen (Admin vs Público)
     if is_admin_creation:
         user_password = dto.password.strip() if dto.password and dto.password.strip() else DEFAULT_TEMP_PASSWORD
@@ -268,8 +275,8 @@ def crear_institucion(
         "presidente_telefono": dto.presidente_telefono,
         "cupo_empleados": cupo_final,
         "sitio_web": dto.sitio_web,
-        "instagram_url": normalize_social_url(dto.instagram_url, "instagram") if dto.instagram_url else None,
-        "facebook_url": normalize_social_url(dto.facebook_url, "facebook") if dto.facebook_url else None,
+        "instagram_url": instagram_url_norm,
+        "facebook_url": facebook_url_norm,
         "descripcion": dto.descripcion,
         "estado": "ACTIVO",
     }

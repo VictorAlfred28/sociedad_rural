@@ -120,10 +120,13 @@ def update_mi_institucion(
     if not update_data:
         return {"message": "Sin cambios", "institucion": info["institucion"]}
 
-    if "instagram_url" in update_data and update_data["instagram_url"]:
-        update_data["instagram_url"] = normalize_social_url(update_data["instagram_url"], "instagram")
-    if "facebook_url" in update_data and update_data["facebook_url"]:
-        update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"], "facebook")
+    try:
+        if "instagram_url" in update_data and update_data["instagram_url"]:
+            update_data["instagram_url"] = normalize_social_url(update_data["instagram_url"])
+        if "facebook_url" in update_data and update_data["facebook_url"]:
+            update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"])
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
 
     try:
         res = (

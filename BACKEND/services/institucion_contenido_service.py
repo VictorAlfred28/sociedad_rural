@@ -157,10 +157,13 @@ def actualizar_contacto_institucion(
     if not update_data:
         return {"message": "Sin cambios", "institucion": inst_ant}
 
-    if update_data.get("instagram_url"):
-        update_data["instagram_url"] = normalize_social_url(update_data["instagram_url"], "instagram")
-    if update_data.get("facebook_url"):
-        update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"], "facebook")
+    try:
+        if update_data.get("instagram_url"):
+            update_data["instagram_url"] = normalize_social_url(update_data["instagram_url"])
+        if update_data.get("facebook_url"):
+            update_data["facebook_url"] = normalize_social_url(update_data["facebook_url"])
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     if update_data.get("sitio_web") and not update_data["sitio_web"].startswith(("http://", "https://")):
         update_data["sitio_web"] = f"https://{update_data['sitio_web']}"
     if update_data.get("email"):
