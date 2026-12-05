@@ -29,6 +29,10 @@ from schemas.users import (
 from services.audit_service import registrar_auditoria
 from services.email_service import _html_aprobacion, enviar_email_html
 from services.inscripcion_service import enviar_bienvenida_aprobacion_whatsapp
+from services.password_reset_notification_service import (
+    enviar_aviso_reset_password,
+    obtener_destinatario_reset_password,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Administración de Usuarios"])
@@ -1147,10 +1151,21 @@ def reset_user_password(
             user_id, {"password": new_password}
         )
 
-        # Actualizar en profiles para forzar el cambio
-        supabase.table("profiles").update({"password_changed": False}).eq(
-            "id", user_id
-        ).execute()
+        # Actualizar en profiles para forzar el cambio en el próximo acceso
+        supabase.table("profiles").update(
+            {"password_changed": False, "must_change_password": True}
+        ).eq("id", user_id).execute()
+
+        destinatario = obtener_destinatario_reset_password(user_id)
+        background_tasks.add_task(
+            enviar_aviso_reset_password,
+            user_id=user_id,
+            temporary_password=new_password,
+            origen="gestion_usuarios",
+            actor_id=admin_user.id,
+            actor_email=admin_user.email,
+            destinatario_precargado=destinatario,
+        )
 
         background_tasks.add_task(
             registrar_auditoria,
@@ -1167,6 +1182,9 @@ def reset_user_password(
         )
         return {
             "message": "Contraseña restablecida correctamente. El usuario debe cambiarla en su próximo acceso.",
+            "temporary_password": new_password,
+            "notificacion_email_programada": bool(destinatario.get("email")),
+            "notificacion_whatsapp_programada": bool(destinatario.get("telefono_contacto")),
         }
     except Exception as e:
 

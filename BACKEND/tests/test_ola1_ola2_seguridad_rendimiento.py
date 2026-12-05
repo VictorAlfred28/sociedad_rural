@@ -479,3 +479,98 @@ def test_promote_existing_socio_to_administrador_success():
         assert any(r["role_id"] == "r-adm" for r in inserted_roles)
     finally:
         main.app.dependency_overrides.pop(get_current_superadmin, None)
+
+
+def test_enviar_aviso_reset_password_envia_email_y_whatsapp_sin_auditar_clave():
+    from services import password_reset_notification_service as svc
+
+    audit_calls = []
+    dest = {
+        "id": "socio-999",
+        "nombre": "María Gómez",
+        "email": "maria@test.com",
+        "telefono_contacto": "3794123456",
+        "rol": "SOCIO",
+    }
+    with (
+        patch.object(svc, "enviar_email_html", return_value=True) as mock_email,
+        patch.object(svc, "enviar_whatsapp", return_value=True) as mock_wa,
+        patch.object(svc, "registrar_auditoria", side_effect=lambda **kw: audit_calls.append(kw)),
+    ):
+        res = svc.enviar_aviso_reset_password(
+            user_id="socio-999",
+            temporary_password="SRNC2026!",
+            origen="gestion_usuarios",
+            actor_id="admin-1",
+            actor_email="admin@test.com",
+            destinatario_precargado=dest,
+        )
+
+    assert res["email_enviado"] is True
+    assert res["whatsapp_enviado"] is True
+    assert mock_email.call_count == 1
+    assert "SRNC2026!" in mock_email.call_args.kwargs["html_body"]
+    assert mock_wa.call_count == 1
+    assert "SRNC2026!" in mock_wa.call_args.args[1]
+    assert len(audit_calls) == 1
+    # Regla de seguridad: nunca persistir la contraseña en auditoría
+    assert "SRNC2026!" not in str(audit_calls[0]["datos_nuevos"])
+
+
+def test_enviar_aviso_reset_password_failsafe_si_falla_whatsapp():
+    from services import password_reset_notification_service as svc
+
+    dest = {
+        "id": "com-1",
+        "nombre": "Aceros Corrientes",
+        "email": "aceros@test.com",
+        "telefono_contacto": "3795007104",
+        "rol": "COMERCIO",
+    }
+    with (
+        patch.object(svc, "enviar_email_html", return_value=True),
+        patch.object(svc, "enviar_whatsapp", side_effect=RuntimeError("Evolution offline")),
+        patch.object(svc, "registrar_auditoria"),
+    ):
+        res = svc.enviar_aviso_reset_password(
+            user_id="com-1",
+            temporary_password="SRNC2026!",
+            destinatario_precargado=dest,
+        )
+
+    assert res["email_enviado"] is True
+    assert res["whatsapp_enviado"] is False
+
+
+def test_obtener_destinatario_reset_fallback_institucion():
+    from services import password_reset_notification_service as svc
+
+    def _fake_table(name):
+        tbl = MagicMock()
+        if name == "profiles":
+            tbl.select.return_value.eq.return_value.execute.return_value = MagicMock(
+                data=[{
+                    "id": "inst-1",
+                    "nombre_apellido": "COE Corrientes",
+                    "email": "coe@corrientes.gob.ar",
+                    "telefono": None,
+                    "whatsapp": None,
+                    "rol": "INSTITUCION",
+                }]
+            )
+        elif name == "instituciones":
+            tbl.select.return_value.eq.return_value.execute.return_value = MagicMock(
+                data=[{
+                    "denominacion": "COE Corrientes",
+                    "whatsapp": "5493794000111",
+                    "telefono": "3794000111",
+                }]
+            )
+        return tbl
+
+    with patch.object(svc.supabase, "table", side_effect=_fake_table):
+        dest = svc.obtener_destinatario_reset_password("inst-1")
+
+    assert dest["email"] == "coe@corrientes.gob.ar"
+    assert dest["telefono_contacto"] == "5493794000111"
+    assert dest["rol"] == "INSTITUCION"

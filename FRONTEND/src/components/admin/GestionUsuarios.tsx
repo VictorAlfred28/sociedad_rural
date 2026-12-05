@@ -139,7 +139,13 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
             });
             const data = await resp.json();
             if (resp.ok) {
-                setSuccessMessage(`Se ha restablecido la contraseña de ${actionUser.name}.\n\nContraseña temporal: ${data.temporary_password}\n\nEl usuario deberá cambiarla en su primer ingreso.`);
+                const canales: string[] = [];
+                if (data.notificacion_email_programada) canales.push('correo electrónico');
+                if (data.notificacion_whatsapp_programada) canales.push('WhatsApp');
+                const avisoTxt = canales.length > 0
+                    ? `\n\nAviso automático enviado por ${canales.join(' y ')}.`
+                    : '\n\n(El usuario no tiene correo ni teléfono registrado para aviso automático.)';
+                setSuccessMessage(`Se ha restablecido la contraseña de ${actionUser.name}.\n\nContraseña temporal: ${data.temporary_password || 'SRNC2026!'}${avisoTxt}\n\nEl usuario deberá cambiarla en su próximo ingreso.`);
                 setActionType('SUCCESS_MSG');
 
             } else {

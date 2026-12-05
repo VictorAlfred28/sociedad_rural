@@ -9,8 +9,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from core.config import TZ_ARGENTINA
 from core.database import supabase
 from core.rate_limit import limiter
-from core.security import get_current_user, get_current_admin, _get_user_from_bearer
+from core.security import get_current_user, get_current_admin, _get_user_from_bearer, is_root_admin
 from services.audit_service import registrar_auditoria
+from services.password_reset_notification_service import (
+    enviar_aviso_reset_password,
+    obtener_destinatario_reset_password,
+)
 from services.push_service import enviar_notificacion_push_inapp, enviar_push_segmentado
 from schemas.auth import ForgotPasswordRequest, ResetPasswordRequest
 from schemas.soporte import UpdateSupportNoteRequest
@@ -223,16 +227,37 @@ def admin_reset_password(
                 detail="La notificación no tiene un usuario_id asociado",
             )
 
+        # Protección del Administrador Raíz también vía Centro de Soporte
+        target_prof_res = (
+            supabase.table("profiles")
+            .select("id, email, rol, estado, es_admin_raiz")
+            .eq("id", user_id)
+            .execute()
+        )
+        target_prof = target_prof_res.data[0] if target_prof_res.data else None
+        if is_root_admin(user_id, target_prof) and str(admin_user.id) != str(user_id):
+            raise HTTPException(
+                status_code=403,
+                detail="El Administrador Raíz está protegido y su contraseña no puede ser restablecida por otro usuario.",
+            )
+
+        new_password = req.new_password if req.new_password else "SRNC2026!"
+        if len(new_password) < 6:
+            raise HTTPException(
+                status_code=400,
+                detail="La contraseña debe tener al menos 6 caracteres.",
+            )
+
         # 2. Actualizar contraseña en Auth (usando admin privilegios)
         try:
             supabase.auth.admin.update_user_by_id(
-                user_id, {"password": req.new_password, "email_confirm": True}
+                user_id, {"password": new_password, "email_confirm": True}
             )
 
-            # Forzar flag de password_changed a False para que el usuario deba cambiarla al entrar si es política
-            supabase.table("profiles").update({"password_changed": False}).eq(
-                "id", user_id
-            ).execute()
+            # Forzar cambio obligatorio de contraseña en el próximo ingreso
+            supabase.table("profiles").update(
+                {"password_changed": False, "must_change_password": True}
+            ).eq("id", user_id).execute()
 
         except Exception as auth_err:
             raise HTTPException(
@@ -245,11 +270,20 @@ def admin_reset_password(
             {"estado": "RESUELTO", "resolved_at": datetime.now().isoformat()}
         ).eq("id", notif_id).execute()
 
-        # 4. Auditoría
-        perfil_res = (
-            supabase.table("profiles").select("email").eq("id", user_id).execute()
+        # 4. Programar avisos automáticos por Email HTML y WhatsApp
+        destinatario = obtener_destinatario_reset_password(user_id)
+        background_tasks.add_task(
+            enviar_aviso_reset_password,
+            user_id=user_id,
+            temporary_password=new_password,
+            origen="centro_soporte",
+            actor_id=admin_user.id,
+            actor_email=admin_user.email,
+            destinatario_precargado=destinatario,
         )
-        user_email = perfil_res.data[0]["email"] if perfil_res.data else "unknown"
+
+        # 5. Auditoría
+        user_email = (target_prof or {}).get("email") or destinatario.get("email") or "unknown"
 
         background_tasks.add_task(
             registrar_auditoria,
@@ -268,7 +302,12 @@ def admin_reset_password(
             request=request,
         )
 
-        return {"message": "Contraseña actualizada exitosamente y solicitud resuelta."}
+        return {
+            "message": "Contraseña actualizada exitosamente y solicitud resuelta.",
+            "temporary_password": new_password,
+            "notificacion_email_programada": bool(destinatario.get("email")),
+            "notificacion_whatsapp_programada": bool(destinatario.get("telefono_contacto")),
+        }
 
     except Exception as e:
         if isinstance(e, HTTPException):

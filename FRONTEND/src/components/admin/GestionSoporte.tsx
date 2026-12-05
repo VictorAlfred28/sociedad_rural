@@ -172,7 +172,13 @@ export default function GestionSoporte() {
             });
             const data = await resp.json();
             if (resp.ok) {
-                setSuccess(`¡Éxito! Nueva clave asignada. Avisa al usuario que su clave ahora es: ${newPass}`);
+                const canales: string[] = [];
+                if (data.notificacion_email_programada) canales.push('Email');
+                if (data.notificacion_whatsapp_programada) canales.push('WhatsApp');
+                const avisoTxt = canales.length > 0
+                    ? ` Se envió aviso automático por ${canales.join(' y ')}.`
+                    : ' (Sin email/teléfono registrado; avisale manualmente.)';
+                setSuccess(`¡Éxito! Nueva clave asignada (${data.temporary_password || newPass}).${avisoTxt}`);
                 fetchNotificaciones();
             } else {
                 throw new Error(data.detail || 'Error al resetear clave');

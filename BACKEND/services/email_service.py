@@ -1,5 +1,6 @@
 import os
 import smtplib
+import html
 import logging
 from typing import Optional
 from email.mime.multipart import MIMEMultipart
@@ -152,5 +153,39 @@ def _html_aprobacion(nombre: str, login_url: str) -> str:
           Ingresar al Portal
         </a>
       </div>
+    </div>
+    """
+
+
+def _html_reset_password(nombre: str, temporary_password: str, login_url: str) -> str:
+    safe_nombre = html.escape((nombre or "Usuario").strip())
+    safe_pass = html.escape(temporary_password or "")
+    safe_url = html.escape(login_url or "https://sociedadruraldelnorte.agentech.ar/login")
+    return f"""
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#333;">
+      <h2 style="color:#245b31;margin-bottom:8px;">Restablecimiento de contraseña 🔑</h2>
+      <p style="color:#444;font-size:15px;">Hola <strong>{safe_nombre}</strong>,</p>
+      <p style="color:#444;font-size:15px;">
+        La administración de <strong>Sociedad Rural Del Norte De Corrientes</strong> restableció tu contraseña de acceso.
+      </p>
+      <div style="background:#f4eedd;border:1px solid #d9cfb6;border-radius:10px;padding:18px;margin:24px 0;text-align:center;">
+        <p style="margin:0 0 6px 0;font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#666;">
+          Tu contraseña provisoria es:
+        </p>
+        <p style="margin:0;font-size:22px;font-weight:bold;letter-spacing:1.5px;color:#245b31;font-family:monospace;">
+          {safe_pass}
+        </p>
+      </div>
+      <p style="color:#444;font-size:14px;">
+        Al ingresar por primera vez, la app te pedirá <strong>cambiar esta clave por una contraseña personal nueva</strong>.
+      </p>
+      <div style="text-align:center;margin:28px 0;">
+        <a href="{safe_url}" style="background:#357a38;color:#fff;padding:14px 32px;border-radius:8px;text-decoration:none;font-weight:bold;font-size:15px;">
+          Ingresar a la App / Portal
+        </a>
+      </div>
+      <p style="color:#777;font-size:12px;border-top:1px solid #eee;padding-top:14px;">
+        Si no solicitaste este restablecimiento, comunicate de inmediato con la administración de la Sociedad Rural.
+      </p>
     </div>
     """
