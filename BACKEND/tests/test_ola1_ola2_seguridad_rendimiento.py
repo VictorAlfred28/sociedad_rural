@@ -1171,5 +1171,149 @@ def test_media_service_procesar_imagen_evento_sube_webp():
     assert len(uploaded["bytes"]) < len(raw_jpg)
 
 
+def test_dependiente_de_titular_admin_siempre_recibe_rol_socio():
+    from types import SimpleNamespace
+    from fastapi import BackgroundTasks
+    from routers import perfil
+    from schemas.users import AddDependienteRequest
+
+    titular_id = "bb7a0402-a0bc-4a7c-88a5-4995816b2a68"
+    dep_uuid = "e019751d-4440-4aea-a79e-ea0105819f74"
+    inserted_profiles = []
+
+    class _FakeChain:
+        def __init__(self, op, cols=None, payload=None):
+            self.op = op
+            self.cols = cols
+            self.payload = payload
+            self.filters = []
+
+        def eq(self, col, val):
+            self.filters.append((col, val))
+            return self
+
+        def execute(self):
+            if self.op == "insert":
+                inserted_profiles.append(self.payload)
+                return SimpleNamespace(data=[self.payload])
+            # select titular
+            if ("id", titular_id) in self.filters:
+                return SimpleNamespace(data=[{"rol": "ADMIN", "municipio": "Capital", "rubro": None}])
+            # select count familiares
+            if ("titular_id", titular_id) in self.filters:
+                return SimpleNamespace(data=[], count=0)
+            # select check dni/email
+            return SimpleNamespace(data=[])
+
+    class _FakeTable:
+        def select(self, *cols, **kw):
+            return _FakeChain("select", cols=cols)
+
+        def insert(self, payload):
+            return _FakeChain("insert", payload=payload)
+
+    fake_sb = MagicMock()
+    fake_sb.table.return_value = _FakeTable()
+    fake_sb.auth.admin.create_user.return_value = SimpleNamespace(user=SimpleNamespace(id=dep_uuid))
+
+    req = AddDependienteRequest(
+        nombre_apellido="Familiar De Admin",
+        dni_cuit="30898508",
+        email="familiar@test.com",
+        telefono="3794123456",
+        tipo_vinculo="Cónyuge",
+    )
+    fake_user = SimpleNamespace(id=titular_id, email="luciano@test.com")
+
+    with patch.object(perfil, "supabase", fake_sb):
+        res = perfil.agregar_dependiente(
+            req=req,
+            request=MagicMock(),
+            background_tasks=BackgroundTasks(),
+            current_user=fake_user,
+        )
+
+    assert len(inserted_profiles) == 1
+    assert inserted_profiles[0]["rol"] == "SOCIO"
+    assert inserted_profiles[0]["user_type"] == "FAMILIAR"
+    assert res["dependiente"]["rol"] == "SOCIO"
+
+
+def test_admin_secundario_puede_aprobar_dependiente_socio():
+    from types import SimpleNamespace
+    from fastapi import BackgroundTasks
+    from routers import admin_users
+    from schemas.users import UpdateUserStatusRequest
+
+    actor_id = "bb7a0402-a0bc-4a7c-88a5-4995816b2a68"
+    target_id = "e019751d-4440-4aea-a79e-ea0105819f74"
+    updated_payloads = []
+
+    class _FakeChain:
+        def __init__(self, op, payload=None):
+            self.op = op
+            self.payload = payload
+
+        def eq(self, *_a, **_kw):
+            return self
+
+        def execute(self):
+            if self.op == "select":
+                return SimpleNamespace(
+                    data=[
+                        {
+                            "id": target_id,
+                            "estado": "PENDIENTE",
+                            "rol": "SOCIO",
+                            "es_admin_raiz": False,
+                        }
+                    ]
+                )
+            updated_payloads.append(self.payload)
+            return SimpleNamespace(
+                data=[
+                    {
+                        "id": target_id,
+                        "nombre_apellido": "Tuny Rodríguez",
+                        "email": "tuny.ro@gmail.com",
+                        "rol": "SOCIO",
+                        "estado": "APROBADO",
+                    }
+                ]
+            )
+
+    class _FakeTable:
+        def select(self, *_a, **_kw):
+            return _FakeChain("select")
+
+        def update(self, payload):
+            return _FakeChain("update", payload=payload)
+
+    fake_sb = MagicMock()
+    fake_sb.table.return_value = _FakeTable()
+
+    def _fake_roles(uid):
+        return ["ADMINISTRADOR", "SOCIO"] if str(uid) == actor_id else []
+
+    with (
+        patch.object(admin_users, "supabase", fake_sb),
+        patch.object(admin_users, "is_root_admin", return_value=False),
+        patch.object(admin_users, "get_user_role_names", side_effect=_fake_roles),
+        patch.object(admin_users, "invalidate_auth_cache"),
+    ):
+        res = admin_users.update_user_status(
+            user_id=target_id,
+            req=UpdateUserStatusRequest(estado="APROBADO"),
+            request=MagicMock(),
+            background_tasks=BackgroundTasks(),
+            admin_user=SimpleNamespace(id=actor_id, email="luciano@test.com"),
+        )
+
+    assert res["message"] == "Estado actualizado a APROBADO"
+    assert updated_payloads[0]["estado"] == "APROBADO"
+    assert updated_payloads[0]["inscripcion_pagada"] is True
+
+
+
 
 

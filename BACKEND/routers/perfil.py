@@ -232,7 +232,7 @@ def agregar_dependiente(
                 status_code=400,
                 detail="Las instituciones deben gestionar sus hasta 6 socios-empleados desde el panel Mi Institución.",
             )
-        if rol_titular == "SOCIO":
+        if rol_titular in ("SOCIO", "ADMIN"):
             familiares_res = (
                 supabase.table("profiles")
                 .select("id", count="exact")
@@ -296,13 +296,13 @@ def agregar_dependiente(
                 raise HTTPException(status_code=400, detail="No se pudo crear la cuenta de usuario.")
 
         # 4. Insertar en Profiles
-        rol_dependiente = rol_titular
+        # Seguridad: un familiar o dependiente SIEMPRE se crea con rol SOCIO
+        # (nunca hereda ADMIN, COMERCIO ni INSTITUCION del titular).
+        rol_dependiente = "SOCIO"
         es_empleado_comercial = False
-        
-        if rol_titular == "COMERCIO":
-            rol_dependiente = "SOCIO"
-            if req.tipo_vinculo in ["Empleado", "Encargado"]:
-                es_empleado_comercial = True
+
+        if rol_titular == "COMERCIO" and req.tipo_vinculo in ["Empleado", "Encargado"]:
+            es_empleado_comercial = True
 
         profile_data = {
             "id": user_id,
@@ -358,7 +358,7 @@ def agregar_dependiente(
                 "id": user_id,
                 "nombre_apellido": req.nombre_apellido,
                 "email": user_email,
-                "rol": rol_titular,
+                "rol": rol_dependiente,
                 "estado": "PENDIENTE"
             }
         }
