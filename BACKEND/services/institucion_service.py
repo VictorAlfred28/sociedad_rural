@@ -182,9 +182,9 @@ def crear_institucion(
         )
 
     email_norm = dto.email.lower().strip()
-    cuit_norm = dto.cuit.strip()
+    cuit_norm = dto.cuit.strip() if dto.cuit and dto.cuit.strip() else None
 
-    # 1. Validación previa de duplicados (email y CUIT)
+    # 1. Validación previa de duplicados (email y CUIT si se informó)
     existing_email = supabase.table("profiles").select("id").eq("email", email_norm).execute()
     if existing_email.data:
         raise HTTPException(
@@ -192,13 +192,14 @@ def crear_institucion(
             detail="Ya existe una cuenta registrada con este correo electrónico.",
         )
 
-    existing_cuit_profile = supabase.table("profiles").select("id").eq("dni", cuit_norm).execute()
-    existing_cuit_inst = supabase.table("instituciones").select("id").eq("cuit", cuit_norm).execute()
-    if existing_cuit_profile.data or existing_cuit_inst.data:
-        raise HTTPException(
-            status_code=400,
-            detail="El CUIT ingresado ya se encuentra registrado en el sistema.",
-        )
+    if cuit_norm:
+        existing_cuit_profile = supabase.table("profiles").select("id").eq("dni", cuit_norm).execute()
+        existing_cuit_inst = supabase.table("instituciones").select("id").eq("cuit", cuit_norm).execute()
+        if existing_cuit_profile.data or existing_cuit_inst.data:
+            raise HTTPException(
+                status_code=400,
+                detail="El CUIT ingresado ya se encuentra registrado en el sistema.",
+            )
 
     # Validar y normalizar redes sociales antes de crear el usuario en Auth
     try:

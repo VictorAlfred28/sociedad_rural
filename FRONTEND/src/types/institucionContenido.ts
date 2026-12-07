@@ -17,7 +17,7 @@ export type TabInstitucion = 'informacion' | 'actividades' | 'servicios' | 'nove
 export interface InstitucionPerfilCompleto {
     id: string;
     denominacion: string;
-    cuit: string;
+    cuit?: string | null;
     tipo_institucion?: string | null;
     personeria_juridica?: string | null;
     domicilio_fisico: string;

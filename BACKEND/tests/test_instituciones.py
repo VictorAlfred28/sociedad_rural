@@ -305,3 +305,100 @@ def test_admin_instituciones_requiere_dependencia_admin():
     assert get_current_admin in dep_calls
 
 
+def test_institucion_dto_permite_cuit_opcional_o_vacio():
+    """CUIT debe ser opcional: None o cadena vacía se normalizan a None; si se informa, sigue exigiendo 11 dígitos."""
+    dto_none = InstitucionDTO(
+        denominacion="Asociación Sin CUIT",
+        domicilio_fisico="Av. 25 de Mayo",
+        telefono="3794123456",
+        email="sincuit@inst.org",
+        presidente_nombre="Ana Gómez",
+        municipio="San Luis del Palmar",
+    )
+    assert dto_none.cuit is None
+
+    dto_blank = InstitucionDTO(
+        denominacion="Asociación Vacío",
+        cuit="   ",
+        domicilio_fisico="Av. 25 de Mayo",
+        telefono="3794123456",
+        email="vacio@inst.org",
+        presidente_nombre="Ana Gómez",
+        municipio="San Luis del Palmar",
+    )
+    assert dto_blank.cuit is None
+
+
+def test_crear_institucion_sin_cuit_inserta_null_y_omite_duplicado_cuit():
+    """Alta admin sin CUIT debe guardar dni=None y cuit=None en profiles e instituciones sin consultar duplicado de CUIT."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    from fastapi import BackgroundTasks
+
+    _install_backend_stubs()
+    from services import institucion_service as svc
+
+    inserts = {}
+    select_filters = []
+
+    class _FakeChain:
+        def __init__(self, table_name, op, payload=None):
+            self.table_name = table_name
+            self.op = op
+            self.payload = payload
+
+        def eq(self, col, val):
+            select_filters.append((self.table_name, col, val))
+            return self
+
+        def execute(self):
+            if self.op == "insert":
+                inserts[self.table_name] = self.payload
+                return SimpleNamespace(data=[self.payload])
+            return SimpleNamespace(data=[])
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def select(self, *_a, **_kw):
+            return _FakeChain(self.name, "select")
+
+        def insert(self, payload):
+            return _FakeChain(self.name, "insert", payload)
+
+    fake_sb = MagicMock()
+    fake_sb.table.side_effect = lambda name: _FakeTable(name)
+
+    dto = InstitucionDTO(
+        denominacion="Club Rural Sin CUIT",
+        cuit="",
+        domicilio_fisico="Ruta 5 Km 10",
+        telefono="3794123456",
+        email="club@inst.org",
+        presidente_nombre="Carlos Ruiz",
+        municipio="San Luis del Palmar",
+    )
+    fake_admin = SimpleNamespace(id="admin-1", email="admin@srnc.org")
+
+    with (
+        patch.object(svc, "supabase", fake_sb),
+        patch.object(svc, "_crear_usuario_auth_con_limpieza", return_value="inst-uuid-1"),
+    ):
+        res = svc.crear_institucion(
+            dto=dto,
+            request=MagicMock(),
+            background_tasks=BackgroundTasks(),
+            is_admin_creation=True,
+            admin_user=fake_admin,
+        )
+
+    assert res["user_id"] == "inst-uuid-1"
+    assert inserts["profiles"]["dni"] is None
+    assert inserts["profiles"]["cuit"] is None
+    assert inserts["instituciones"]["cuit"] is None
+    # Solo se consultó duplicado por email, nunca por dni/cuit cuando cuit es None
+    assert all(col == "email" for _, col, _ in select_filters)
+
+
+

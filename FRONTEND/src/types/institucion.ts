@@ -1,6 +1,6 @@
 export interface InstitucionDTO {
     denominacion: string;
-    cuit: string;
+    cuit?: string | null;
     tipo_institucion: string;
     personeria_juridica?: string;
     domicilio_fisico: string;

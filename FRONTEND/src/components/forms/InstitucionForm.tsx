@@ -161,18 +161,17 @@ export function InstitucionForm({
             {/* CUIT y Tipo de Institución */}
             <div className={isAdmin ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'flex flex-col'}>
                 <div {...fieldContainerProps}>
-                    <label className={labelClass}>CUIT (11 dígitos sin guiones) *</label>
+                    <label className={labelClass}>CUIT (Opcional — 11 dígitos sin guiones)</label>
                     <div className="relative">
                         <Icon name="badge" />
                         <input
                             name="cuit"
-                            value={formData.cuit}
+                            value={formData.cuit || ''}
                             onChange={onChange}
                             className={inputClass}
-                            placeholder="Ej: 30712345678"
+                            placeholder="Ej: 30712345678 (opcional)"
                             inputMode="numeric"
                             maxLength={11}
-                            required
                         />
                     </div>
                 </div>

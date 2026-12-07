@@ -369,7 +369,10 @@ export default function GestionUsuarios({ initialRoleFilter = 'TODOS' }: Props =
                                     <div className="flex flex-col overflow-hidden">
                                         <p className="font-bold text-sm truncate text-admin-text">{user.nombre_apellido || user.email}</p>
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <p className="text-xs text-slate-400 truncate">{user.es_profesional ? 'SOCIO (PROF.)' : user.rol} • {user.dni}</p>
+                                            <p className="text-xs text-slate-400 truncate">
+                                                {user.es_profesional ? 'SOCIO (PROF.)' : user.rol}
+                                                {user.dni ? ` • ${user.dni}` : ''}
+                                            </p>
                                             {user.es_estudiante && (
                                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20 uppercase tracking-widest">Estudiante</span>
                                             )}

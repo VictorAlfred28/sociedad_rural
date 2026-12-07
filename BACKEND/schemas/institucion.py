@@ -27,7 +27,7 @@ def _limpiar_digitos(v: Optional[str]) -> Optional[str]:
 
 class InstitucionDTO(BaseModel):
     denominacion: str
-    cuit: str
+    cuit: Optional[str] = None
     domicilio_fisico: str
     telefono: str
     email: EmailStr
@@ -56,6 +56,8 @@ class InstitucionDTO(BaseModel):
 
     @validator("cuit", pre=True)
     def validar_cuit(cls, v):
+        if v is None or str(v).strip() == "":
+            return None
         digitos = _limpiar_digitos(v)
         if not digitos or len(digitos) != 11:
             raise ValueError("El CUIT de la institución debe tener exactamente 11 dígitos numéricos")
