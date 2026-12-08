@@ -1314,6 +1314,104 @@ def test_admin_secundario_puede_aprobar_dependiente_socio():
     assert updated_payloads[0]["inscripcion_pagada"] is True
 
 
+def test_coe_limpiar_datos_antiguos_aplica_retencion_30_90_90():
+    from types import SimpleNamespace
+    from services import coe_service
+
+    executed = []
+
+    class _FakeDeleteChain:
+        def __init__(self, table_name):
+            self.table_name = table_name
+            self.ops = []
+
+        def lt(self, col, val):
+            self.ops.append(("lt", col, val))
+            return self
+
+        def is_(self, col, val):
+            self.ops.append(("is_", col, val))
+            return self
+
+        def or_(self, expr):
+            self.ops.append(("or_", expr))
+            return self
+
+        def execute(self):
+            executed.append((self.table_name, list(self.ops)))
+            if self.table_name == "coe_sync_logs":
+                return SimpleNamespace(data=[{"id": "s1"}, {"id": "s2"}, {"id": "s3"}])
+            if self.table_name == "coe_notificaciones_log":
+                return SimpleNamespace(data=[{"id": "n1"}, {"id": "n2"}])
+            return SimpleNamespace(data=[{"id": "a1"}])
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def delete(self):
+            return _FakeDeleteChain(self.name)
+
+    fake_sb = MagicMock()
+    fake_sb.table.side_effect = lambda name: _FakeTable(name)
+
+    with patch.object(coe_service, "supabase", fake_sb):
+        res = coe_service.limpiar_datos_antiguos_coe()
+
+    assert res["sync_logs_eliminados"] == 3
+    assert res["notificaciones_log_eliminadas"] == 2
+    assert res["alertas_eliminadas"] == 2
+    assert res["retencion_dias"] == {"sync_logs": 30, "notificaciones_log": 90, "alertas": 90}
+    assert len(executed) == 4
+    assert executed[0][0] == "coe_sync_logs" and executed[0][1][0][1] == "started_at"
+    assert executed[1][0] == "coe_notificaciones_log" and executed[1][1][0][1] == "created_at"
+    assert executed[2][0] == "coe_alertas" and executed[2][1][0][1] == "fin_at"
+    assert executed[3][0] == "coe_alertas" and ("is_", "fin_at", "null") in executed[3][1]
+
+
+def test_coe_limpiar_datos_antiguos_aisla_errores_y_protege_minimo_30d():
+    from types import SimpleNamespace
+    from services import coe_service
+
+    class _FakeDeleteChain:
+        def __init__(self, table_name):
+            self.table_name = table_name
+
+        def lt(self, *_a, **_kw):
+            return self
+
+        def is_(self, *_a, **_kw):
+            return self
+
+        def or_(self, *_a, **_kw):
+            return self
+
+        def execute(self):
+            if self.table_name == "coe_sync_logs":
+                raise RuntimeError("fallo temporal en sync_logs")
+            return SimpleNamespace(data=[{"id": "ok-1"}])
+
+    class _FakeTable:
+        def __init__(self, name):
+            self.name = name
+
+        def delete(self):
+            return _FakeDeleteChain(self.name)
+
+    fake_sb = MagicMock()
+    fake_sb.table.side_effect = lambda name: _FakeTable(name)
+
+    with patch.object(coe_service, "supabase", fake_sb):
+        res = coe_service.limpiar_datos_antiguos_coe(dias_alertas=5)
+
+    # Error en sync_logs no detuvo las demás limpiezas y dias_alertas se acotó a mínimo 30d
+    assert res["sync_logs_eliminados"] == 0
+    assert res["notificaciones_log_eliminadas"] == 1
+    assert res["alertas_eliminadas"] == 2
+    assert res["retencion_dias"]["alertas"] == 30
+
+
+
 
 
 

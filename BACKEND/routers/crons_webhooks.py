@@ -69,7 +69,21 @@ def cron_limpiar_notificaciones(request: Request):
                     "deleted_by": None # Sistema
                 }).eq("id", id_notif).execute()
 
-        return {"message": "Limpieza de notificaciones ejecutada correctamente", "archivados": len(resueltos.data or []), "borrados": len(archivados.data or [])}
+        # 3. Limpieza automática de registros antiguos del módulo COE (30d sync logs / 90d notif logs / 90d alertas)
+        coe_cleanup = None
+        try:
+            from services.coe_service import limpiar_datos_antiguos_coe
+
+            coe_cleanup = limpiar_datos_antiguos_coe()
+        except Exception as coe_err:
+            logger.error(f"Error en limpieza automática COE dentro del cron diario: {coe_err}")
+
+        return {
+            "message": "Limpieza de notificaciones y COE ejecutada correctamente",
+            "archivados": len(resueltos.data or []),
+            "borrados": len(archivados.data or []),
+            "coe_cleanup": coe_cleanup,
+        }
     except Exception as e:
         logger.error(f"Error en cron_limpiar_notificaciones: {e}")
         raise HTTPException(status_code=500, detail="Error ejecutando limpieza")

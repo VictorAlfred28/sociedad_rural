@@ -977,3 +977,80 @@ def cambiar_visibilidad_alerta_admin(
         request=request,
     )
     return {"message": f"Alerta actualizada a '{nuevo_estado}'.", "alerta": upd.data[0] if upd.data else alerta}
+
+
+def limpiar_datos_antiguos_coe(
+    dias_sync_logs: Optional[int] = None,
+    dias_notificaciones_log: Optional[int] = None,
+    dias_alertas: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Depura automáticamente registros antiguos del módulo COE:
+      - coe_sync_logs: > 30 días (default, configurable vía COE_RETENTION_SYNC_LOGS_DAYS)
+      - coe_notificaciones_log: > 90 días (default, configurable vía COE_RETENTION_NOTIF_LOGS_DAYS)
+      - coe_alertas (+ versiones por ON DELETE CASCADE): solo alertas vencidas/finalizadas u ocultas
+        con más de 90 días (default, configurable vía COE_RETENTION_ALERTAS_DAYS).
+        Nunca borra alertas vigentes ni recientes (< 90 días) para evitar re-importaciones.
+    """
+    ret_sync = max(1, int(dias_sync_logs if dias_sync_logs is not None else os.getenv("COE_RETENTION_SYNC_LOGS_DAYS", "30")))
+    ret_notif = max(1, int(dias_notificaciones_log if dias_notificaciones_log is not None else os.getenv("COE_RETENTION_NOTIF_LOGS_DAYS", "90")))
+    ret_alertas = max(30, int(dias_alertas if dias_alertas is not None else os.getenv("COE_RETENTION_ALERTAS_DAYS", "90")))
+
+    now_ar = datetime.now(TZ_ARGENTINA)
+    cutoff_sync = (now_ar - timedelta(days=ret_sync)).isoformat()
+    cutoff_notif = (now_ar - timedelta(days=ret_notif)).isoformat()
+    cutoff_alertas = (now_ar - timedelta(days=ret_alertas)).isoformat()
+
+    sync_deleted = 0
+    notif_deleted = 0
+    alertas_deleted = 0
+
+    # 1. Logs técnicos de sincronización (Make cada 15 min)
+    try:
+        res_sync = supabase.table("coe_sync_logs").delete().lt("started_at", cutoff_sync).execute()
+        sync_deleted = len(res_sync.data or [])
+    except Exception as exc:
+        logger.error(f"[COE-CLEANUP] Error depurando coe_sync_logs: {exc}")
+
+    # 2. Logs de notificaciones COE enviadas/omitidas
+    try:
+        res_notif = supabase.table("coe_notificaciones_log").delete().lt("created_at", cutoff_notif).execute()
+        notif_deleted = len(res_notif.data or [])
+    except Exception as exc:
+        logger.error(f"[COE-CLEANUP] Error depurando coe_notificaciones_log: {exc}")
+
+    # 3A. Alertas COE cuya fecha de fin expiró hace más de ret_alertas días (cascade borra versiones/logs hijos)
+    try:
+        res_a1 = supabase.table("coe_alertas").delete().lt("fin_at", cutoff_alertas).execute()
+        alertas_deleted += len(res_a1.data or [])
+    except Exception as exc:
+        logger.error(f"[COE-CLEANUP] Error depurando coe_alertas por fin_at: {exc}")
+
+    # 3B. Alertas COE sin fin_at pero ya finalizadas/canceladas u ocultas hace más de ret_alertas días
+    try:
+        res_a2 = (
+            supabase.table("coe_alertas")
+            .delete()
+            .is_("fin_at", "null")
+            .lt("updated_at", cutoff_alertas)
+            .or_("estado_vigencia.in.(finalizada,cancelada),estado_procesamiento.eq.oculta")
+            .execute()
+        )
+        alertas_deleted += len(res_a2.data or [])
+    except Exception as exc:
+        logger.error(f"[COE-CLEANUP] Error depurando coe_alertas sin fin_at: {exc}")
+
+    logger.info(
+        f"[COE-CLEANUP] Completado: sync_logs={sync_deleted} (>{ret_sync}d), "
+        f"notif_logs={notif_deleted} (>{ret_notif}d), alertas={alertas_deleted} (>{ret_alertas}d)."
+    )
+    return {
+        "sync_logs_eliminados": sync_deleted,
+        "notificaciones_log_eliminadas": notif_deleted,
+        "alertas_eliminadas": alertas_deleted,
+        "retencion_dias": {
+            "sync_logs": ret_sync,
+            "notificaciones_log": ret_notif,
+            "alertas": ret_alertas,
+        },
+    }
